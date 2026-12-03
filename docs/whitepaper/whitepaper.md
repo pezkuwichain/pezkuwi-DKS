@@ -12,8 +12,9 @@ softening — what was built, what was decided, and the one thing this design de
 does not do.*
 
 *A closed simulation of this design ran with an invited group of testers from the third
-quarter of 2025 to the second quarter of 2026. It was private, it was not this chain, and it
-was retired once the design was settled. Nothing in this document rests on it.*
+quarter of 2025 onward. It is private, it is not this chain, and it is shut down on the day
+this chain reaches genesis; until then it serves only the testers who use it. The public
+testnet is Zagros. Nothing in this document rests on the closed simulation.*
 
 ---
 
@@ -94,7 +95,8 @@ neither is the chain that produces blocks.
 | **Bridge Hub** | 1002 | Bridges to other consensus systems, including Ethereum |
 | **Coretime** | 1005 | Blockspace allocation |
 
-**Five chains are specified; two of them run from the first block.** The relay schedules
+**Five chains are specified; three of them run from the first block — the relay and two
+teyrchains.** The relay schedules
 exactly two cores at genesis, one for the Asset Hub and one for People — the two chains a
 state cannot run without. Bridge Hub and Coretime are written and will be seated when there
 is traffic for them to carry; every figure in this document about those two describes a
@@ -808,17 +810,23 @@ it secures the network, and it inflates.
 | Presale | 100,000,000 (50%) | Asset Hub | A keyless pot |
 | Treasury | 40,000,000 (20%) | Asset Hub | A keyless pot, less 1,000 → the validators' stashes |
 | Airdrop | 40,000,000 (20%) | Asset Hub | A keyless pot |
-| Founder | 20,000,000 (10%) | Relay | The founding account, liquid, less 1,000 → the root account and 3,000 → the founding office |
+| Founder | 20,000,000 (10%) | Relay | The founding account, liquid, less 1,200 → root's three signers, 3,000 → the founding office, 297,000 → the genesis validators' stakes, and existential-deposit seeds for the system accounts |
 
 Two of the four are minted lighter than their share, and every carve-out is a subtraction
 rather than an addition, so the four still sum to exactly 200,000,000. The validators' initial
 stashes come out of the treasury's share and are minted on the relay, because that is where the
 accounts that need them are.
 
-Two carve-outs come out of the founder's, and both exist so that a first action can pay its own
-transaction fee. The root account's thousand is one. The other is the founding office's, and it
-is three thousand because the office has to act on three chains: the People chain, where it
-writes the register; the Asset Hub, where the pots it spends from are held; and the relay.
+Several carve-outs come out of the founder's. Two exist so that a first action can pay its own
+transaction fee. Root's is one: twelve hundred, four hundred to each of its three signers,
+because root is a multisig and a multisig pays nothing itself — the signer who submits pays.
+The other is the founding office's, and it is three thousand because the office has to act on
+three chains: the People chain, where it writes the register; the Asset Hub, where the pots it
+spends from are held; and the relay. The third is the genesis validators' stake: 11,000 for
+each of the 27 genesis validators, 297,000 in all, minted on the Asset Hub where it is bonded —
+10,000 each bonded at the validator floor and 1,000 beside it for fees. The last are
+existential-deposit seeds for the accumulation accounts and the collators' pots, a fraction of
+one HEZ, without which every fee smaller than the deposit would be silently burned.
 
 That office is the holder of `Tiki::Serok`, and the state cannot be founded without it. The
 register is closed to messages from other chains, whatever origin carries them, so the relay's
@@ -848,6 +856,14 @@ somewhere else is not a matter of trust — it is a query anyone can run, agains
 published here. An undertaking that can be audited is a different thing from one that has to
 be believed.
 
+**Circulating supply** is counted as the HEZ that has left the keyless pots — presale releases
+once paid, airdrop payments, treasury spends — plus emission paid out since genesis. HEZ still
+in a pot, or in a presale release whose lock has not ended, is not circulating. At genesis that
+figure is zero. The founder's share is liquid and so is not hidden in that count either: it is
+reported on its own line, against the founding account's published address, so anyone who
+counts liquid HEZ the way an exchange aggregator does can add it, and anyone can check how much
+of it has moved.
+
 What the runtime does enforce is on the other side of the ledger — the founder's PEZ.
 
 The founder's **PEZ** is the share that waits, and there the rule is in code. It is minted
@@ -867,7 +883,8 @@ state.
 The relay mints the founder's twenty million, the validators' initial stashes, and a hundred
 and eighty million of **escrow** — the mirror of what the Asset Hub holds, so that a teleport
 moves a token rather than creating one. The Asset Hub mints the three pots and, mirroring the
-relay, twenty million and one thousand of escrow behind the relay's own share. The escrow is
+relay, 19,703,000 of escrow behind the relay's own share and the founding office's budget on
+People. The escrow is
 not supply: it is the same HEZ, held on one side and represented on the other, and each
 chain's turnout figure excludes its own so that governance is not distorted by its size.
 Adding the two chains' issuance figures together is therefore wrong by construction — half of
@@ -928,8 +945,8 @@ arriving over a cross-chain message — so even the relay's superuser cannot rea
 | Founder | 93,750,000 (1.875%) | A keyless pot until distribution activates, then the founding account |
 | Presale | 93,750,000 (1.875%) | Presale custody |
 
-The founder's PEZ is locked on the same schedule as the founder's HEZ and released to the
-same gate described in §8.3: none of it moves before the state has the citizens it exists to
+The founder's PEZ is locked — unlike the founder's HEZ, which is liquid (§8.1) — and released
+at the same gate as the citizens' distribution, described in §8.3: none of it moves before the state has the citizens it exists to
 pay. The symmetry is complete rather than convenient — if the roll never reaches the
 threshold, the founder's share stays locked as permanently as the citizens' does. That is the
 point of binding the two to one latch instead of two schedules: the people who built this
@@ -995,6 +1012,15 @@ proposes, this body decides, this fund pays.*
 | **Presale pot** | HEZ | **The Finance Minister** | **The Parliament**, by simple majority | Payout within 365 days, after the lock |
 | **Government pot** | PEZ | **The Finance Minister**, bounded by the approved budget | The Parliament, when it passed the budget | Immediate transfer |
 | **Incentive pot** | PEZ | No proposal — a citizen claims | The trust score, arithmetically | Immediate transfer |
+
+**The presale has no lock of its own; each release carries one.** A release is either paid as
+soon as Parliament agrees, or locked for a whole number of months, from one to a hundred and
+twenty, where a month is thirty days counted from the block the Finance Minister proposed it.
+The term is written into the proposal Parliament votes on, beside the beneficiary, the amount
+and the terms of the sale, so the lock is decided per sale and is public before the vote. During
+the lock the HEZ stays in the pot: the People chain does not send the payment until the term
+is over, so the buyer holds nothing that could be sold early. Once sent, the payment is
+claimable for 365 days; an unclaimed one is voided and the HEZ stays in the pot.
 
 ### 9.2 What the funds refuse
 
@@ -1184,6 +1210,10 @@ carries the full text of each licence it uses. Copyright is jointly attributed t
 Technologies (UK) Ltd. and the Dijital Kurdistan Tech Institute.
 
 PezkuwiChain is a public infrastructure project of the **Dijital Kurdistan Tech Institute**.
+Its software is developed by PEZ KIWI Company (KRG Reg. 40633) in cooperation with developers.
+Those who want to contribute paid development work can contact PEZ KIWI Company; those who want
+to contribute to a nation's open-source code for free can do so directly on GitHub
+(github.com/pezkuwichain).
 HEZ and PEZ are utility tokens of a functioning network. They are not securities, not shares,
 and not claims on the assets or revenue of any entity. Nothing in this document is an offer,
 a solicitation, or investment advice.
@@ -1232,7 +1262,7 @@ a solicitation, or investment advice.
 | | |
 |---|---|
 | HEZ genesis supply | 200,000,000 |
-| Held on the Asset Hub / on the relay / on People | 180,000,000 / 19,999,000 / 1,000 — the validators' stashes are carved out of the treasury's share and minted on the relay; the root account's fee budget and the founding office's three come out of the founder's, and the two of those held off the relay are escrowed on it, so the four allocations still sum to exactly 200,000,000 |
+| Held on the Asset Hub / on the relay / on People | ≈180,297,000 / ≈19,702,000 / ≈1,000 — the validators' relay stashes are carved out of the treasury's share and minted on the relay; root's fee budget, the founding office's three budgets, the 27 genesis validators' stakes (297,000, on the Asset Hub) and the existential-deposit seeds come out of the founder's, and what of those is held off the relay is escrowed on it, so the four allocations still sum to exactly 200,000,000 (the genesis test asserts it to the planck; "≈" covers the sub-HEZ seeds) |
 | HEZ inflation, default / ceiling | 8% / 10% of a fixed 200M base |
 | PEZ supply | 5,000,000,000, fixed |
 | PEZ halving period | 48 monthly releases (~4 years) |
