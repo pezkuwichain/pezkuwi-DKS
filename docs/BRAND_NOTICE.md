@@ -2,9 +2,13 @@
 
 ## An Independent Kurdish Blockchain Project
 
-**PezkuwiChain** is the sovereign blockchain of the **Digital Kurdistan State (DKS)**,
-developed by **PEZ KIWI Company**, a private company registered with the Kurdistan
-Regional Government, Ministry of Trade and Industry (Registration No. 40633, Erbil, Iraq).
+**PezkuwiChain** is the sovereign blockchain of the **Digital Kurdistan State (DKS)** and a
+public infrastructure project of the **Dijital Kurdistan Tech Institute**. Its software is
+developed by **PEZ KIWI Company** — a private company registered with the Kurdistan Regional
+Government, Ministry of Trade and Industry (Registration No. 40633, Erbil, Iraq) — in
+cooperation with developers. Those who want to contribute paid development work can contact
+PEZ KIWI Company; those who want to contribute to a nation's open-source code for free can do
+so directly on GitHub (github.com/pezkuwichain).
 
 PezkuwiChain is an **independent project**. It is built upon the open-source
 **polkadot-sdk** codebase, licensed under the **Apache License 2.0** and **GPL-3.0** —
