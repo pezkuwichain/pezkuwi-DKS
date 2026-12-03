@@ -856,6 +856,14 @@ somewhere else is not a matter of trust — it is a query anyone can run, agains
 published here. An undertaking that can be audited is a different thing from one that has to
 be believed.
 
+**Circulating supply** is counted as the HEZ that has left the keyless pots — presale releases
+once paid, airdrop payments, treasury spends — plus emission paid out since genesis. HEZ still
+in a pot, or in a presale release whose lock has not ended, is not circulating. At genesis that
+figure is zero. The founder's share is liquid and so is not hidden in that count either: it is
+reported on its own line, against the founding account's published address, so anyone who
+counts liquid HEZ the way an exchange aggregator does can add it, and anyone can check how much
+of it has moved.
+
 What the runtime does enforce is on the other side of the ledger — the founder's PEZ.
 
 The founder's **PEZ** is the share that waits, and there the rule is in code. It is minted
@@ -1004,6 +1012,15 @@ proposes, this body decides, this fund pays.*
 | **Presale pot** | HEZ | **The Finance Minister** | **The Parliament**, by simple majority | Payout within 365 days, after the lock |
 | **Government pot** | PEZ | **The Finance Minister**, bounded by the approved budget | The Parliament, when it passed the budget | Immediate transfer |
 | **Incentive pot** | PEZ | No proposal — a citizen claims | The trust score, arithmetically | Immediate transfer |
+
+**The presale has no lock of its own; each release carries one.** A release is either paid as
+soon as Parliament agrees, or locked for a whole number of months, from one to a hundred and
+twenty, where a month is thirty days counted from the block the Finance Minister proposed it.
+The term is written into the proposal Parliament votes on, beside the beneficiary, the amount
+and the terms of the sale, so the lock is decided per sale and is public before the vote. During
+the lock the HEZ stays in the pot: the People chain does not send the payment until the term
+is over, so the buyer holds nothing that could be sold early. Once sent, the payment is
+claimable for 365 days; an unclaimed one is voided and the HEZ stays in the pot.
 
 ### 9.2 What the funds refuse
 
