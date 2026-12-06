@@ -7,5 +7,11 @@
   ],
   "humantime@2.3.0": [
     "RUSTSEC-2026-0542"
+  ],
+  "npm:cross-spawn@7.1.0": [
+    "GHSA-w3gc-668g-rf8f"
+  ],
+  "proc-macro-error2@2.0.1": [
+    "RUSTSEC-2026-0173"
   ]
 }
