@@ -984,8 +984,8 @@ mod emergency {
 		};
 		let sr = pezsp_core::sr25519::Pair::from_seed(&[1; 32]).sign(b"m");
 		let dq = pezsp_core::duqat::Pair::from_seed(&[1; 32]);
-		let duqat =
-			MultiSignature::Duqat(DuqatSignature { public: dq.public(), signature: dq.sign(b"m") });
+		let duqat: MultiSignature =
+			DuqatSignature { public: dq.public(), signature: dq.sign(b"m") }.into();
 		assert!(!EmergencyCallFilter::contains(&contribute(Some(sr.into()))));
 		assert!(EmergencyCallFilter::contains(&contribute(Some(duqat))));
 		assert!(EmergencyCallFilter::contains(&contribute(None)));

@@ -79,7 +79,7 @@ use pezsp_core::{
 	ml_dsa, sr25519,
 };
 
-use alloc::vec;
+use alloc::{boxed::Box, vec};
 use codec::{Decode, DecodeWithMemTracking, Encode, MaxEncodedLen};
 use scale_info::TypeInfo;
 
@@ -292,8 +292,11 @@ pub enum MultiSignature {
 	/// A hybrid sr25519 + ML-DSA-87 signature, carrying the signer's public key.
 	///
 	/// The account id is a hash of the public key, which is too large to recover from the id,
-	/// so the key travels with the signature.
-	Duqat(DuqatSignature),
+	/// so the key travels with the signature. It is boxed because it is 7,315 bytes: inline it
+	/// would make every type that holds a `MultiSignature` (call enums among them) that large.
+	/// `Box` encodes, decodes and describes itself as its content, so the wire format is the
+	/// same.
+	Duqat(Box<DuqatSignature>),
 }
 
 /// A duqat signature together with the public key that made it.
@@ -322,7 +325,7 @@ impl DuqatSignature {
 
 impl From<DuqatSignature> for MultiSignature {
 	fn from(x: DuqatSignature) -> Self {
-		Self::Duqat(x)
+		Self::Duqat(Box::new(x))
 	}
 }
 
@@ -330,7 +333,7 @@ impl TryFrom<MultiSignature> for DuqatSignature {
 	type Error = ();
 	fn try_from(m: MultiSignature) -> Result<Self, Self::Error> {
 		if let MultiSignature::Duqat(x) = m {
-			Ok(x)
+			Ok(*x)
 		} else {
 			Err(())
 		}
@@ -408,8 +411,9 @@ pub enum MultiSigner {
 	/// this is already the case due to `pezpallet_revive`'s address mapping.
 	Eth(ecdsa::KeccakPublic),
 	/// A hybrid sr25519 + ML-DSA-87 identity. Its account id is
-	/// `blake2_256(duqat::DOMAIN ++ public)`.
-	Duqat(duqat::Public),
+	/// `blake2_256(duqat::DOMAIN ++ public)`. Boxed for the same reason as
+	/// [`MultiSignature::Duqat`]: the key is 2,624 bytes.
+	Duqat(Box<duqat::Public>),
 }
 
 impl FromEntropy for MultiSigner {
@@ -419,7 +423,7 @@ impl FromEntropy for MultiSigner {
 			1 => Self::Sr25519(FromEntropy::from_entropy(input)?),
 			2 => Self::Ecdsa(FromEntropy::from_entropy(input)?),
 			3 => Self::Eth(FromEntropy::from_entropy(input)?),
-			4.. => Self::Duqat(FromEntropy::from_entropy(input)?),
+			4.. => Self::Duqat(Box::new(FromEntropy::from_entropy(input)?)),
 		})
 	}
 }
@@ -439,7 +443,7 @@ impl AsRef<[u8]> for MultiSigner {
 			Self::Sr25519(ref who) => who.as_ref(),
 			Self::Ecdsa(ref who) => who.as_ref(),
 			Self::Eth(ref who) => who.as_ref(),
-			Self::Duqat(ref who) => who.as_ref(),
+			Self::Duqat(ref who) => who.as_ref().as_ref(),
 		}
 	}
 }
@@ -520,7 +524,7 @@ impl TryFrom<MultiSigner> for ecdsa::Public {
 
 impl From<duqat::Public> for MultiSigner {
 	fn from(x: duqat::Public) -> Self {
-		Self::Duqat(x)
+		Self::Duqat(Box::new(x))
 	}
 }
 
@@ -528,7 +532,7 @@ impl TryFrom<MultiSigner> for duqat::Public {
 	type Error = ();
 	fn try_from(m: MultiSigner) -> Result<Self, Self::Error> {
 		if let MultiSigner::Duqat(x) = m {
-			Ok(x)
+			Ok(*x)
 		} else {
 			Err(())
 		}
@@ -1369,7 +1373,7 @@ mod tests {
 	fn duqat_signed(msg: &[u8]) -> (duqat::Pair, MultiSignature) {
 		let pair = duqat::Pair::from_seed(&[0x42; 32]);
 		let sig = DuqatSignature { public: pair.public(), signature: pair.sign(msg) };
-		(pair, MultiSignature::Duqat(sig))
+		(pair, sig.into())
 	}
 
 	#[test]
@@ -1419,6 +1423,14 @@ mod tests {
 		assert_eq!(MultiSignature::decode(&mut &encoded[..]).unwrap(), multi_sig);
 		let signer = MultiSigner::from(duqat::Pair::from_seed(&[0x42; 32]).public());
 		assert_eq!(signer.encode()[0], 4);
+	}
+
+	#[test]
+	fn duqat_does_not_inflate_the_types_that_hold_it() {
+		// Call enums carry signatures and signers; `pezpallet_utility` refuses a call enum above
+		// 1 KiB. Inline, the duqat variants would make these 7,316 and 2,625 bytes.
+		assert!(core::mem::size_of::<MultiSignature>() <= 72);
+		assert!(core::mem::size_of::<MultiSigner>() <= 72);
 	}
 
 	#[test]
