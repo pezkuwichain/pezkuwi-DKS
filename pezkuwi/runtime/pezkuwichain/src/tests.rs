@@ -917,3 +917,59 @@ fn a_teleport_in_beyond_the_checking_account_is_refused() {
 		);
 	});
 }
+
+/// The emergency build (`post-quantum-only`): what it refuses beyond the signature type.
+#[cfg(feature = "post-quantum-only")]
+mod emergency {
+	use super::*;
+	use pezframe_support::traits::Contains;
+	use pezkuwi_runtime_common::claims::{EcdsaSignature, EthereumAddress};
+	use pezsp_core::Pair;
+	use pezsp_runtime::{DuqatSignature, MultiSignature};
+
+	#[test]
+	fn the_signature_type_is_post_quantum_only() {
+		// Compiles only if the runtime's extrinsic signature is the emergency wrapper.
+		let _: fn(Signature) -> pezsp_runtime::PostQuantumOnly = |s| s;
+	}
+
+	#[test]
+	fn ecdsa_claims_are_refused_and_root_claims_are_not() {
+		let claim = RuntimeCall::Claims(claims::Call::claim {
+			dest: pezsp_keyring::Sr25519Keyring::Alice.to_account_id(),
+			ethereum_signature: EcdsaSignature([0; 65]),
+		});
+		let claim_attest = RuntimeCall::Claims(claims::Call::claim_attest {
+			dest: pezsp_keyring::Sr25519Keyring::Alice.to_account_id(),
+			ethereum_signature: EcdsaSignature([0; 65]),
+			statement: vec![],
+		});
+		let mint = RuntimeCall::Claims(claims::Call::mint_claim {
+			who: EthereumAddress([0; 20]),
+			value: 1,
+			vesting_schedule: None,
+			statement: None,
+		});
+		assert!(!EmergencyCallFilter::contains(&claim));
+		assert!(!EmergencyCallFilter::contains(&claim_attest));
+		assert!(EmergencyCallFilter::contains(&mint));
+	}
+
+	#[test]
+	fn a_crowdloan_verifier_must_sign_with_duqat() {
+		let contribute = |signature| {
+			RuntimeCall::Crowdloan(crowdloan::Call::contribute {
+				index: 2000.into(),
+				value: 1,
+				signature,
+			})
+		};
+		let sr = pezsp_core::sr25519::Pair::from_seed(&[1; 32]).sign(b"m");
+		let dq = pezsp_core::duqat::Pair::from_seed(&[1; 32]);
+		let duqat =
+			MultiSignature::Duqat(DuqatSignature { public: dq.public(), signature: dq.sign(b"m") });
+		assert!(!EmergencyCallFilter::contains(&contribute(Some(sr.into()))));
+		assert!(EmergencyCallFilter::contains(&contribute(Some(duqat))));
+		assert!(EmergencyCallFilter::contains(&contribute(None)));
+	}
+}
