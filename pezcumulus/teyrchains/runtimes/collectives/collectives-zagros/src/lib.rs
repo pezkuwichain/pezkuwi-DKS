@@ -92,9 +92,15 @@ pub use teyrchains_common as common;
 use teyrchains_common::{
 	impls::{DealWithFees, ToSiblingTreasury},
 	message_queue::*,
-	AccountId, AuraId, Balance, BlockNumber, Hash, Header, Nonce, Signature,
-	AVERAGE_ON_INITIALIZE_RATIO, NORMAL_DISPATCH_RATIO,
+	AccountId, AuraId, Balance, BlockNumber, Hash, Header, Nonce, AVERAGE_ON_INITIALIZE_RATIO,
+	NORMAL_DISPATCH_RATIO,
 };
+// The signature this runtime accepts. The emergency build (`post-quantum-only`) refuses every
+// elliptic-curve signature and keeps only duqat; see `pezsp_runtime::PostQuantumOnly`.
+#[cfg(feature = "post-quantum-only")]
+use pezsp_runtime::PostQuantumOnly as Signature;
+#[cfg(not(feature = "post-quantum-only"))]
+use teyrchains_common::Signature;
 use xcm_config::{
 	GovernanceLocation, LocationToAccountId, TreasurerBodyId, XcmConfig,
 	XcmOriginToTransactDispatchOrigin,

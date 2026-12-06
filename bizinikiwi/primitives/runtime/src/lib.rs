@@ -574,6 +574,38 @@ impl Verify for MultiSignature {
 	}
 }
 
+/// A [`MultiSignature`] that only verifies when it is post-quantum (`Duqat`).
+///
+/// This is the signature type of the emergency runtime: the day elliptic curves are shown
+/// broken, the runtime built with it is enacted, and every Ed25519, Sr25519, Ecdsa and Eth
+/// signature stops authorising anything, while duqat accounts carry on unchanged. It encodes,
+/// decodes and describes itself exactly as `MultiSignature`, so the metadata, the extrinsic
+/// format and every client stay as they are; only verification changes.
+#[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
+#[derive(Eq, PartialEq, Clone, Encode, Decode, DecodeWithMemTracking, MaxEncodedLen, Debug)]
+#[cfg_attr(feature = "serde", serde(transparent))]
+pub struct PostQuantumOnly(pub MultiSignature);
+
+impl TypeInfo for PostQuantumOnly {
+	type Identity = MultiSignature;
+	fn type_info() -> scale_info::Type {
+		MultiSignature::type_info()
+	}
+}
+
+impl Verify for PostQuantumOnly {
+	type Signer = MultiSigner;
+	fn verify<L: Lazy<[u8]>>(&self, msg: L, signer: &AccountId32) -> bool {
+		matches!(self.0, MultiSignature::Duqat(_)) && self.0.verify(msg, signer)
+	}
+}
+
+impl<T: Into<MultiSignature>> From<T> for PostQuantumOnly {
+	fn from(x: T) -> Self {
+		Self(x.into())
+	}
+}
+
 /// Signature verify that can work with any known signature types..
 #[derive(Eq, PartialEq, Clone, Default, Encode, Decode, Debug, TypeInfo)]
 #[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
@@ -1387,6 +1419,40 @@ mod tests {
 		assert_eq!(MultiSignature::decode(&mut &encoded[..]).unwrap(), multi_sig);
 		let signer = MultiSigner::from(duqat::Pair::from_seed(&[0x42; 32]).public());
 		assert_eq!(signer.encode()[0], 4);
+	}
+
+	#[test]
+	fn post_quantum_only_refuses_every_elliptic_curve_signature() {
+		let msg = &b"test-message"[..];
+		let sr = sr25519::Pair::from_seed(&[1; 32]);
+		let sr_sig = PostQuantumOnly::from(sr.sign(msg));
+		let sr_account = MultiSigner::from(sr.public()).into_account();
+		// Valid as a plain MultiSignature, refused here.
+		assert!(sr_sig.0.verify(msg, &sr_account));
+		assert!(!sr_sig.verify(msg, &sr_account));
+
+		let ed = ed25519::Pair::from_seed(&[1; 32]);
+		let ed_account = MultiSigner::from(ed.public()).into_account();
+		assert!(!PostQuantumOnly::from(ed.sign(msg)).verify(msg, &ed_account));
+
+		let ec = ecdsa::Pair::from_seed(&[1; 32]);
+		let ec_account = MultiSigner::from(ec.public()).into_account();
+		assert!(!PostQuantumOnly::from(ec.sign(msg)).verify(msg, &ec_account));
+
+		let (pair, duqat_sig) = duqat_signed(msg);
+		let account = MultiSigner::from(pair.public()).into_account();
+		assert!(PostQuantumOnly(duqat_sig.clone()).verify(msg, &account));
+		assert!(!PostQuantumOnly(duqat_sig).verify(&b"other"[..], &account));
+	}
+
+	#[test]
+	fn post_quantum_only_is_invisible_on_the_wire() {
+		let (_, duqat_sig) = duqat_signed(b"m");
+		let wrapped = PostQuantumOnly(duqat_sig.clone());
+		assert_eq!(wrapped.encode(), duqat_sig.encode());
+		assert_eq!(PostQuantumOnly::decode(&mut &duqat_sig.encode()[..]).unwrap(), wrapped);
+		assert_eq!(PostQuantumOnly::type_info(), MultiSignature::type_info());
+		assert_eq!(PostQuantumOnly::max_encoded_len(), MultiSignature::max_encoded_len());
 	}
 
 	#[test]

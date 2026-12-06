@@ -47,9 +47,13 @@ use pezkuwi_primitives::{
 	CommittedCandidateReceiptV2 as CommittedCandidateReceipt, CoreIndex, CoreState, DisputeState,
 	ExecutorParams, GroupRotationInfo, Hash, Id as ParaId, InboundDownwardMessage,
 	InboundHrmpMessage, Moment, NodeFeatures, Nonce, OccupiedCoreAssumption,
-	PersistedValidationData, ScrapedOnChainVotes, SessionInfo, Signature, ValidationCode,
-	ValidationCodeHash, ValidatorId, ValidatorIndex, TEYRCHAIN_KEY_TYPE_ID,
+	PersistedValidationData, ScrapedOnChainVotes, SessionInfo, ValidationCode, ValidationCodeHash,
+	ValidatorId, ValidatorIndex, TEYRCHAIN_KEY_TYPE_ID,
 };
+// The signature this runtime accepts. The emergency build (`post-quantum-only`) refuses every
+// elliptic-curve signature and keeps only duqat; see `pezsp_runtime::PostQuantumOnly`.
+#[cfg(not(feature = "post-quantum-only"))]
+use pezkuwi_primitives::Signature;
 use pezkuwi_runtime_common::{
 	assigned_slots, auctions, claims, crowdloan, impl_runtime_weights, impls::ToAuthor,
 	paras_registrar, paras_sudo_wrapper, prod_or_fast, slots, traits::OnSwap, BlockHashCount,
@@ -77,6 +81,8 @@ use pezsp_consensus_beefy::{
 	mmr::{BeefyDataProvider, MmrLeafVersion},
 };
 use pezsp_genesis_builder::PresetId;
+#[cfg(feature = "post-quantum-only")]
+use pezsp_runtime::PostQuantumOnly as Signature;
 use scale_info::TypeInfo;
 use zagros_runtime_constants::system_teyrchain::{
 	coretime::TIMESLICE_PERIOD, ASSET_HUB_ID, BROKER_ID, PEOPLE_ID,

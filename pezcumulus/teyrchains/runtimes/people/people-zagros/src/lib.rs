@@ -74,9 +74,15 @@ use testnet_teyrchains_constants::zagros::{consensus::*, currency::*, fee::Weigh
 use teyrchains_common::{
 	impls::DealWithFees,
 	message_queue::{NarrowOriginToSibling, ParaIdToSibling},
-	AccountId, Balance, BlockNumber, Hash, Header, Nonce, Signature, AVERAGE_ON_INITIALIZE_RATIO,
+	AccountId, Balance, BlockNumber, Hash, Header, Nonce, AVERAGE_ON_INITIALIZE_RATIO,
 	NORMAL_DISPATCH_RATIO,
 };
+// The signature this runtime accepts. The emergency build (`post-quantum-only`) refuses every
+// elliptic-curve signature and keeps only duqat; see `pezsp_runtime::PostQuantumOnly`.
+#[cfg(feature = "post-quantum-only")]
+use pezsp_runtime::PostQuantumOnly as Signature;
+#[cfg(not(feature = "post-quantum-only"))]
+use teyrchains_common::Signature;
 use weights::{BlockExecutionWeight, ExtrinsicBaseWeight, RocksDbWeight};
 use xcm::{prelude::*, Version as XcmVersion};
 use xcm_config::{

@@ -136,6 +136,10 @@ bizinikiwi-wasm-builder = { optional = true, workspace = true, default-features 
 
 [features]
 default = ["std"]
+# The emergency runtime: refuses every elliptic-curve account signature (Ed25519, Sr25519,
+# ECDSA, Ethereum) and accepts only duqat. Built and kept ready, enacted the day elliptic
+# curves are shown broken. Never enabled for an ordinary release.
+post-quantum-only = []
 # Compresses the governance track periods so a zombienet can raise the state, hold a
 # referendum on every track and tear it down inside a test run. Never enabled for a
 # deployed build -- see `rehearsal_period!` in `pezkuwi-runtime-common`.

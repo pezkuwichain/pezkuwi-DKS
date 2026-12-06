@@ -101,6 +101,10 @@ teyrchains-runtimes-test-utils = { workspace = true, default-features = true }
 bizinikiwi-wasm-builder = { optional = true, workspace = true, default-features = true }
 
 [features]
+# The emergency runtime: refuses every elliptic-curve account signature (Ed25519, Sr25519,
+# ECDSA, Ethereum) and accepts only duqat. Built and kept ready, enacted the day elliptic
+# curves are shown broken. Never enabled for an ordinary release.
+post-quantum-only = []
 default = ["std"]
 runtime-benchmarks = [
 	"bizinikiwi-wasm-builder?/runtime-benchmarks",

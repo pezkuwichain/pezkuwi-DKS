@@ -1171,7 +1171,11 @@ ML-DSA implementation, audited by Neodyme and HashCloak. What is not post-quantu
 validator session keys, block production's VRF, GRANDPA finality and BEEFY are elliptic-curve,
 because no standard post-quantum replacement for them exists yet. They are rotated keys rather
 than stores of value, and they move when a replacement exists. The elliptic-curve account types
-stay, for bridges and hardware wallets.
+stay, for bridges and hardware wallets — and so does the way out of them: every runtime is also
+built, on every commit, as an emergency runtime that accepts only duqat. It refuses every
+Ed25519, Sr25519 and ECDSA signature and every Ethereum-signed transaction on the Asset Hub, and
+changes nothing else, so on the day elliptic curves are shown broken it is a runtime upgrade
+through the court's whitelist, not a redesign.
 
 **At the economic layer**, slashing removes stake, and the removed stake becomes treasury
 rather than vanishing.
@@ -1200,9 +1204,9 @@ reader could otherwise find in the code and conclude we had hidden.
 accepts duqat signatures (§10); what remains is everything that has to produce them. The
 foundation's wallets — the Android and iOS apps, the browser extension and the JavaScript
 library — create only duqat accounts; genesis allocations and the addresses presale buyers give
-are duqat addresses; and the upgrade that removes the elliptic-curve account types is written
-and rehearsed on Zagros before genesis, so that it can be enacted the day elliptic curves are
-shown broken. Genesis waits for all three.
+are duqat addresses; and the emergency runtime that refuses the elliptic-curve account types,
+which is written and compiled on every commit (§10), is rehearsed on Zagros before genesis.
+Genesis waits for all three.
 
 **Otherwise nothing is outstanding.** The previous edition of this section listed thirteen
 items — ten agreed and unbuilt, three undecided. All ten are built. All three are decided, and
