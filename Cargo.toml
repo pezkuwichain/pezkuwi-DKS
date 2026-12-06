@@ -915,6 +915,7 @@ kvdb-shared-tests = { version = "0.11.0" }
 landlock = { version = "0.3.0" }
 lazy_static = { version = "1.5" }
 libc = { version = "0.2.155" }
+libcrux-ml-dsa = { version = "=0.0.12", default-features = false, features = ["mldsa87"] }
 libfuzzer-sys = { version = "0.4" }
 libp2p-identity = { version = "0.2.9" }
 linked-hash-map = { version = "0.5.4" }
@@ -1490,7 +1491,6 @@ prost-build = { version = "0.13.2" }
 provider = { package = "pezkuwi-zombienet-provider", path = "vendor/pezkuwi-zombienet-sdk/crates/provider", version = "0.44.0" }
 pyroscope = { version = "0.5.8" }
 pyroscope_pprofrs = { version = "0.2.8" }
-qp-rusty-crystals-dilithium = { version = "=4.1.1", default-features = false, features = ["ml-dsa-87"] }
 quick_cache = { version = "0.3" }
 quickcheck = { version = "1.0.3", default-features = false }
 quote = { version = "1.0.37" }
@@ -1643,7 +1643,7 @@ wasm-bindgen-test = { version = "0.3.24" }
 wasm-encoder = { version = "0.236.1", default-features = false }
 wasm-opt = { version = "0.116" }
 wasmparser = { version = "0.236.1", default-features = false }
-wasmtime = { version = "36.0.23", default-features = false }
+wasmtime = { version = "36.0.24", default-features = false }
 wat = { version = "1.0.0" }
 web-sys = { version = "0.3.70" }
 web-time = { version = "1.1", default-features = false }

@@ -57,9 +57,9 @@ zeroize = { workspace = true }
 array-bytes = { workspace = true, default-features = true }
 blake2 = { optional = true, workspace = true }
 ed25519-zebra = { workspace = true }
+libcrux-ml-dsa = { workspace = true }
 merlin = { workspace = true }
 pezsp-crypto-hashing = { workspace = true }
-qp-rusty-crystals-dilithium = { workspace = true }
 schnorrkel = { features = ["preaudit_deprecated"], workspace = true }
 # k256 crate, better portability, intended to be used in bizinikiwi-runtimes (no-std)
 k256 = { features = ["alloc", "ecdsa"], workspace = true }
@@ -109,6 +109,7 @@ std = [
 	"impl-serde/std",
 	"itertools",
 	"k256/std",
+	"libcrux-ml-dsa/std",
 	"log/std",
 	"merlin/std",
 	"parking_lot",

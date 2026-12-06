@@ -17,10 +17,12 @@
 
 //! ML-DSA-87 (FIPS 204, security category 5) keys and signatures.
 //!
-//! This is the post-quantum half of [`crate::duqat`]. The arithmetic is the pure-Rust,
-//! `no_std` implementation from Quantus Network's `qp-rusty-crystals-dilithium` (Apache-2.0),
-//! which was audited by Neodyme and HashCloak. Verification runs inside the runtime as plain
-//! wasm: there is no host function, so no node has to upgrade for it.
+//! This is the post-quantum half of [`crate::duqat`]. The arithmetic is Cryspen's `libcrux-ml-dsa`
+//! (Apache-2.0, `no_std`, partly formally verified with hax and F*), using its portable code
+//! path. Its output is pinned below against known answers taken from Quantus Network's
+//! ML-DSA-87, which Neodyme and HashCloak audited; on every key and signature compared the two
+//! are byte-identical. Verification runs inside the runtime as plain wasm: there is no host
+//! function, so no node has to upgrade for it.
 //!
 //! A key is derived from a 32-byte seed. The seed is hashed under a domain tag before it reaches
 //! the key generator, so the same seed never yields related keys in two schemes.
@@ -34,7 +36,7 @@ use crate::{
 };
 
 use alloc::vec::Vec;
-use qp_rusty_crystals_dilithium::ml_dsa_87;
+use libcrux_ml_dsa::{ml_dsa_87, MLDSASignature, MLDSAVerificationKey};
 
 /// An identifier used to match public keys against ML-DSA-87 keys.
 pub const CRYPTO_ID: CryptoTypeId = CryptoTypeId(*b"md87");
@@ -45,8 +47,8 @@ pub const PUBLIC_KEY_SERIALIZED_SIZE: usize = 2592;
 /// The byte length of a signature.
 pub const SIGNATURE_SERIALIZED_SIZE: usize = 4627;
 
-const _: () = assert!(PUBLIC_KEY_SERIALIZED_SIZE == ml_dsa_87::PUBLICKEYBYTES);
-const _: () = assert!(SIGNATURE_SERIALIZED_SIZE == ml_dsa_87::SIGNBYTES);
+const _: () = assert!(PUBLIC_KEY_SERIALIZED_SIZE == ml_dsa_87::MLDSA87VerificationKey::len());
+const _: () = assert!(SIGNATURE_SERIALIZED_SIZE == ml_dsa_87::MLDSA87Signature::len());
 
 /// Domain tag hashed with the seed before key generation.
 const KEYGEN_DOMAIN: &[u8] = b"pezkuwi/ml-dsa-87/keygen";
@@ -86,12 +88,14 @@ impl Drop for Pair {
 	}
 }
 
-fn keypair_from_seed(seed: &Seed) -> ml_dsa_87::Keypair {
+/// `ML-DSA.KeyGen_internal` on the domain-hashed seed. The caller wipes the signing key.
+fn keypair_from_seed(seed: &Seed) -> ml_dsa_87::MLDSA87KeyPair {
 	use codec::Encode;
+	use zeroize::Zeroize;
 	let mut entropy = (KEYGEN_DOMAIN, seed).using_encoded(pezsp_crypto_hashing::blake2_256);
-	// `SensitiveBytes32::new` wipes `entropy` in place and the keygen wipes its own copy.
-	let mut entropy = qp_rusty_crystals_dilithium::SensitiveBytes32::new(&mut entropy);
-	ml_dsa_87::Keypair::generate(&mut entropy)
+	let keypair = ml_dsa_87::generate_key_pair(entropy);
+	entropy.zeroize();
+	keypair
 }
 
 fn derive_hard_junction(secret_seed: &Seed, cc: &[u8; 32]) -> Seed {
@@ -111,19 +115,26 @@ impl Pair {
 	/// otherwise; both produce signatures any verifier accepts.
 	#[cfg(feature = "full_crypto")]
 	pub fn sign_with_context(&self, message: &[u8], ctx: &[u8]) -> Signature {
-		let keypair = keypair_from_seed(&self.seed);
+		use zeroize::Zeroize;
+		let mut keypair = keypair_from_seed(&self.seed);
+		// All zeros is FIPS 204's deterministic variant.
+		#[allow(unused_mut)]
+		let mut rnd = [0u8; libcrux_ml_dsa::SIGNING_RANDOMNESS_SIZE];
 		#[cfg(feature = "std")]
-		let hedge = {
-			let mut rnd = [0u8; 32];
-			rand::RngCore::fill_bytes(&mut rand::rngs::OsRng, &mut rnd);
-			Some(qp_rusty_crystals_dilithium::SensitiveBytes32::new(&mut rnd))
-		};
-		#[cfg(not(feature = "std"))]
-		let hedge = None;
-		let raw = keypair
-			.sign(message, Some(ctx), hedge.as_ref())
-			.expect("message is within the 64 MiB limit and ctx within 255 bytes; qed");
-		Signature::from_raw(raw)
+		rand::RngCore::fill_bytes(&mut rand::rngs::OsRng, &mut rnd);
+		let signed = ml_dsa_87::sign(&keypair.signing_key, message, ctx, rnd);
+		keypair.signing_key.as_mut_slice().zeroize();
+		rnd.zeroize();
+		let signature = signed.expect("ctx is a fixed tag well under 255 bytes; qed");
+		Signature::from_raw(*signature.as_ref())
+	}
+
+	/// Sign deterministically (FIPS 204, zero randomness). For known-answer tests.
+	#[cfg(all(test, feature = "full_crypto"))]
+	fn sign_deterministic(&self, message: &[u8], ctx: &[u8]) -> Signature {
+		let keypair = keypair_from_seed(&self.seed);
+		let signature = ml_dsa_87::sign(&keypair.signing_key, message, ctx, [0u8; 32]).unwrap();
+		Signature::from_raw(*signature.as_ref())
 	}
 
 	/// Verify `sig` on `message` under the context string `ctx`.
@@ -133,8 +144,9 @@ impl Pair {
 		ctx: &[u8],
 		public: &Public,
 	) -> bool {
-		let Ok(public) = ml_dsa_87::PublicKey::from_bytes(public.as_ref()) else { return false };
-		public.verify(message, sig.as_ref(), Some(ctx))
+		let public = MLDSAVerificationKey::new(public.0);
+		let sig = MLDSASignature::new(sig.0);
+		ml_dsa_87::verify(&public, message, ctx, &sig).is_ok()
 	}
 }
 
@@ -146,7 +158,12 @@ impl TraitPair for Pair {
 
 	fn from_seed_slice(seed_slice: &[u8]) -> Result<Pair, SecretStringError> {
 		let seed: Seed = seed_slice.try_into().map_err(|_| SecretStringError::InvalidSeedLength)?;
-		let public = Public::from_raw(keypair_from_seed(&seed).public().to_bytes());
+		let mut keypair = keypair_from_seed(&seed);
+		let public = Public::from_raw(*keypair.verification_key.as_ref());
+		{
+			use zeroize::Zeroize;
+			keypair.signing_key.as_mut_slice().zeroize();
+		}
 		Ok(Pair { seed, public })
 	}
 
@@ -226,11 +243,8 @@ mod tests {
 		assert_eq!(a.public(), b.public());
 		assert_ne!(a.public(), Pair::from_seed(&[2u8; 32]).public());
 		// The raw seed is not fed to the key generator directly.
-		let mut raw = [1u8; 32];
-		let undomained = ml_dsa_87::Keypair::generate(
-			&mut qp_rusty_crystals_dilithium::SensitiveBytes32::new(&mut raw),
-		);
-		assert_ne!(a.public().0, undomained.public().to_bytes());
+		let undomained = ml_dsa_87::generate_key_pair([1u8; 32]);
+		assert_ne!(&a.public().0, undomained.verification_key.as_ref());
 	}
 
 	#[test]
@@ -241,6 +255,69 @@ mod tests {
 		let bob = Pair::from_string(&format!("{}//Bob", DEV_PHRASE), None).unwrap();
 		assert_ne!(pair.public(), bob.public());
 		assert!(Pair::from_string(&format!("{}/soft", DEV_PHRASE), None).is_err());
+	}
+
+	/// Known answers from Quantus Network's audited ML-DSA-87 (`qp-rusty-crystals-dilithium`
+	/// 4.1.1): for a raw 32-byte seed, `blake2_256` of the public key and of the deterministic
+	/// signature of a fixed message under the duqat context. Our keys go through a domain hash
+	/// first, so this calls the library on the raw seed, as Quantus's keygen does. If libcrux ever
+	/// drifts from the audited implementation, this is what turns red.
+	#[test]
+	fn matches_the_audited_implementation() {
+		const KNOWN: [([u8; 32], &str, &str); 4] = [
+			(
+				[0x01; 32],
+				"e9d57fdd6f006b191e6b5604be808ce2d62b5dcba38f0c8cfadbce39987693c6",
+				"f9e718f7200659ae889c026b2c190d9774d5206105602b88e4854b12228c1267",
+			),
+			(
+				[0x26; 32],
+				"31f06301d93c18334a5acfc70539676f70f93ba50d27509d20a68e1d4952cf96",
+				"6d54c12acd582511a84404bf1989f7b8505efdda295e295cc50370ffd1148092",
+			),
+			(
+				[0x4b; 32],
+				"2aff53bc56da5b8f35b47b8cfd37d924602cb7fbf1856819819c247a983c8847",
+				"1383c6f9e8b49a877eb44b81d2075b99f40c7df6d90a1d97c44b7b976c77f25e",
+			),
+			(
+				[0x70; 32],
+				"53d0006718972c28497c1f9fc80db9168353affbe528dd88e15ffaaa3117d11f",
+				"001e6e522856509548dac73eb0c3c106fc5188276672714b255f38219b587fd9",
+			),
+		];
+		let hex = |x: &[u8]| array_bytes::bytes2hex("", pezsp_crypto_hashing::blake2_256(x));
+		for (seed, pk_hash, sig_hash) in KNOWN {
+			let keypair = ml_dsa_87::generate_key_pair(seed);
+			assert_eq!(hex(keypair.verification_key.as_ref()), pk_hash);
+			let sig = ml_dsa_87::sign(
+				&keypair.signing_key,
+				b"pezkuwi duqat known answer",
+				b"pezkuwi/duqat/v1",
+				[0u8; 32],
+			)
+			.unwrap();
+			assert_eq!(hex(sig.as_ref()), sig_hash);
+			assert!(ml_dsa_87::verify(
+				&keypair.verification_key,
+				b"pezkuwi duqat known answer",
+				b"pezkuwi/duqat/v1",
+				&sig
+			)
+			.is_ok());
+		}
+	}
+
+	#[test]
+	fn deterministic_signing_is_reproducible() {
+		let pair = Pair::from_seed(&[9u8; 32]);
+		assert_eq!(pair.sign_deterministic(b"m", b"c"), pair.sign_deterministic(b"m", b"c"));
+		assert!(Pair::verify_with_context(
+			&pair.sign_deterministic(b"m", b"c"),
+			b"m",
+			b"c",
+			&pair.public()
+		));
 	}
 
 	#[test]

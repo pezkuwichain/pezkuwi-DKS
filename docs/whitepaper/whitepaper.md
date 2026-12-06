@@ -1166,8 +1166,10 @@ it cannot be confused with any other kind of account, and each half of the signa
 the scheme, so neither is valid on its own anywhere else. The price is size: a duqat signature
 travels with its key, 7,315 bytes against 64, so a block holds about 530 duqat transfers rather
 than several thousand. The lattice half is verified inside the runtime, in about a fifth of a
-millisecond, so no node had to upgrade for it; its arithmetic is Quantus Network's open-source
-ML-DSA implementation, audited by Neodyme and HashCloak. What is not post-quantum is consensus:
+millisecond, so no node had to upgrade for it. Its arithmetic is Cryspen's libcrux, whose ML-DSA
+is partly formally verified, and the code pins it to known answers from Quantus Network's
+implementation, which Neodyme and HashCloak audited: on every key and signature compared, the
+two agree byte for byte. What is not post-quantum is consensus:
 validator session keys, block production's VRF, GRANDPA finality and BEEFY are elliptic-curve,
 because no standard post-quantum replacement for them exists yet. They are rotated keys rather
 than stores of value, and they move when a replacement exists. The elliptic-curve account types
