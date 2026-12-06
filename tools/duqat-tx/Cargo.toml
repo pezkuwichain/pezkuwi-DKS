@@ -1,0 +1,27 @@
+[package]
+name = "duqat-tx"
+version = "0.1.0"
+edition.workspace = true
+description = "Derives duqat (sr25519 + ML-DSA-87) accounts and submits duqat-signed transfers, for testnet drills"
+authors = ["Dijital Kurdistan Tech Institute"]
+license = "Apache-2.0"
+homepage.workspace = true
+repository.workspace = true
+# An operator tool for drills on Zagros, not a library anyone links against.
+publish = false
+
+[lints]
+workspace = true
+
+[[bin]]
+name = "duqat-tx"
+path = "src/main.rs"
+
+[dependencies]
+pezkuwi-subxt = { workspace = true, features = ["jsonrpsee", "native"] }
+pezsp-core = { workspace = true, features = ["std"] }
+pezsp-runtime = { workspace = true, default-features = true }
+
+anyhow = { workspace = true, default-features = true }
+clap = { workspace = true, features = ["derive", "env"] }
+tokio = { workspace = true, features = ["macros", "rt-multi-thread"] }

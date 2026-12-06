@@ -628,6 +628,7 @@ members = [
 	"templates/teyrchain/pezpallets/template",
 	"templates/teyrchain/runtime",
 	"templates/zombienet",
+	"tools/duqat-tx",
 	"tools/kurd-mirror",
 	"tools/usdt-bridge",
 	"umbrella",
@@ -1489,6 +1490,7 @@ prost-build = { version = "0.13.2" }
 provider = { package = "pezkuwi-zombienet-provider", path = "vendor/pezkuwi-zombienet-sdk/crates/provider", version = "0.44.0" }
 pyroscope = { version = "0.5.8" }
 pyroscope_pprofrs = { version = "0.2.8" }
+qp-rusty-crystals-dilithium = { version = "=4.1.1", default-features = false, features = ["ml-dsa-87"] }
 quick_cache = { version = "0.3" }
 quickcheck = { version = "1.0.3", default-features = false }
 quote = { version = "1.0.37" }

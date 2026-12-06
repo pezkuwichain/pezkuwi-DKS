@@ -1108,6 +1108,23 @@ most likely to be the reason.
 chain that stops finalising still produces blocks and a chain that stops producing does not
 finalise garbage. Equivocation and disputes are reported on-chain.
 
+**At the signature layer, an account can be post-quantum.** Besides the elliptic-curve
+signatures every chain of this family accepts, the chain accepts *duqat* ("twofold"): an
+sr25519 signature and an ML-DSA-87 signature (FIPS 204, its highest security category) over the
+same transaction, and it needs both. A quantum computer that breaks elliptic curves still has
+to forge the lattice signature; a flaw found in the lattice scheme, which is young, still leaves
+the elliptic curve standing. The account id is a hash of both public keys under a domain tag, so
+it cannot be confused with any other kind of account, and each half of the signature is bound to
+the scheme, so neither is valid on its own anywhere else. The price is size: a duqat signature
+travels with its key, 7,315 bytes against 64, so a block holds about 530 duqat transfers rather
+than several thousand. The lattice half is verified inside the runtime, in about a fifth of a
+millisecond, so no node had to upgrade for it; its arithmetic is Quantus Network's open-source
+ML-DSA implementation, audited by Neodyme and HashCloak. What is not post-quantum is consensus:
+validator session keys, block production's VRF, GRANDPA finality and BEEFY are elliptic-curve,
+because no standard post-quantum replacement for them exists yet. They are rotated keys rather
+than stores of value, and they move when a replacement exists. The elliptic-curve account types
+stay, for bridges and hardware wallets.
+
 **At the economic layer**, slashing removes stake, and the removed stake becomes treasury
 rather than vanishing.
 
@@ -1131,9 +1148,17 @@ A design document that lists only what works is an advertisement. This section i
 half, and it is written to be complete rather than reassuring: anything here is something a
 reader could otherwise find in the code and conclude we had hidden.
 
-**Nothing is outstanding.** The previous edition of this section listed thirteen items — ten
-agreed and unbuilt, three undecided. All ten are built. All three are decided, and the two
-that turned out to rest on a misreading of the code are gone rather than answered. What
+**One item is open, and it is new: post-quantum accounts from the first block.** The chain
+accepts duqat signatures (§10); what remains is everything that has to produce them. The
+foundation's wallets — the Android and iOS apps, the browser extension and the JavaScript
+library — create only duqat accounts; genesis allocations and the addresses presale buyers give
+are duqat addresses; and the upgrade that removes the elliptic-curve account types is written
+and rehearsed on Zagros before genesis, so that it can be enacted the day elliptic curves are
+shown broken. Genesis waits for all three.
+
+**Otherwise nothing is outstanding.** The previous edition of this section listed thirteen
+items — ten agreed and unbuilt, three undecided. All ten are built. All three are decided, and
+the two that turned out to rest on a misreading of the code are gone rather than answered. What
 follows is where each went, and the one thing this design deliberately does not do.
 
 **Closed since the last edition, and described where they belong.** Listed here so that a
@@ -1254,6 +1279,7 @@ a solicitation, or investment advice.
 | **HEZ** | The native currency; 1 HEZ = 10¹² TYR |
 | **TYR** | The smallest unit of HEZ |
 | **PEZ** | The fixed-supply asset backing the citizens' reward pool and the state budget |
+| **duqat** | "Twofold": an account whose transactions carry an sr25519 and an ML-DSA-87 signature, both required; the post-quantum account |
 
 ---
 
@@ -1292,3 +1318,4 @@ a solicitation, or investment advice.
 | `.kurd` yearly rent — 3 / 4 / 5+ letters | 500 / 100 / 10 HEZ |
 | `.kurd` emergency suspension | 3 of 5 appointed by the President; 3 days, then the court |
 | Chains specified / running at genesis | 5 / 2 |
+| Duqat signature with its key / transfers per block | 7,315 bytes / ≈530 |

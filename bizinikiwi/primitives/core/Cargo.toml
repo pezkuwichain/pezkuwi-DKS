@@ -59,6 +59,7 @@ blake2 = { optional = true, workspace = true }
 ed25519-zebra = { workspace = true }
 merlin = { workspace = true }
 pezsp-crypto-hashing = { workspace = true }
+qp-rusty-crystals-dilithium = { workspace = true }
 schnorrkel = { features = ["preaudit_deprecated"], workspace = true }
 # k256 crate, better portability, intended to be used in bizinikiwi-runtimes (no-std)
 k256 = { features = ["alloc", "ecdsa"], workspace = true }

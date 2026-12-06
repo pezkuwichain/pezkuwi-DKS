@@ -74,9 +74,9 @@ pub use pezsp_core::storage::{Storage, StorageChild};
 
 use pezsp_core::{
 	crypto::{self, ByteArray, FromEntropy},
-	ecdsa, ed25519,
+	duqat, ecdsa, ed25519,
 	hash::{H256, H512},
-	sr25519,
+	ml_dsa, sr25519,
 };
 
 use alloc::vec;
@@ -289,6 +289,52 @@ pub enum MultiSignature {
 	Ecdsa(ecdsa::Signature),
 	/// An ECDSA/SECP256k1 signature but with a different address derivation.
 	Eth(ecdsa::KeccakSignature),
+	/// A hybrid sr25519 + ML-DSA-87 signature, carrying the signer's public key.
+	///
+	/// The account id is a hash of the public key, which is too large to recover from the id,
+	/// so the key travels with the signature.
+	Duqat(DuqatSignature),
+}
+
+/// A duqat signature together with the public key that made it.
+#[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
+#[derive(
+	Eq, PartialEq, Clone, Encode, Decode, DecodeWithMemTracking, MaxEncodedLen, Debug, TypeInfo,
+)]
+pub struct DuqatSignature {
+	/// The signer's public key: sr25519 followed by ML-DSA-87.
+	pub public: duqat::Public,
+	/// The signature: sr25519 followed by ML-DSA-87.
+	pub signature: duqat::Signature,
+}
+
+impl DuqatSignature {
+	/// Verify both halves on `msg` with the carried key. This does not check whose key it is.
+	fn verify_halves(&self, msg: &[u8]) -> bool {
+		let (sr_public, pq_public) = duqat::split_public(&self.public);
+		let (sr_sig, pq_sig) = duqat::split_signature(&self.signature);
+		// The sr25519 half goes through the host function, as plain sr25519 does; ML-DSA-87 has
+		// no host function and is verified in the runtime itself.
+		sr_sig.verify(&duqat::sr25519_message(msg)[..], &sr_public)
+			&& ml_dsa::Pair::verify_with_context(&pq_sig, msg, duqat::DOMAIN, &pq_public)
+	}
+}
+
+impl From<DuqatSignature> for MultiSignature {
+	fn from(x: DuqatSignature) -> Self {
+		Self::Duqat(x)
+	}
+}
+
+impl TryFrom<MultiSignature> for DuqatSignature {
+	type Error = ();
+	fn try_from(m: MultiSignature) -> Result<Self, Self::Error> {
+		if let MultiSignature::Duqat(x) = m {
+			Ok(x)
+		} else {
+			Err(())
+		}
+	}
 }
 
 impl From<ed25519::Signature> for MultiSignature {
@@ -361,15 +407,19 @@ pub enum MultiSigner {
 	/// `pezpallet_revive`. This means that the same public key controls two accounts. But
 	/// this is already the case due to `pezpallet_revive`'s address mapping.
 	Eth(ecdsa::KeccakPublic),
+	/// A hybrid sr25519 + ML-DSA-87 identity. Its account id is
+	/// `blake2_256(duqat::DOMAIN ++ public)`.
+	Duqat(duqat::Public),
 }
 
 impl FromEntropy for MultiSigner {
 	fn from_entropy(input: &mut impl codec::Input) -> Result<Self, codec::Error> {
-		Ok(match input.read_byte()? % 4 {
+		Ok(match input.read_byte()? % 5 {
 			0 => Self::Ed25519(FromEntropy::from_entropy(input)?),
 			1 => Self::Sr25519(FromEntropy::from_entropy(input)?),
 			2 => Self::Ecdsa(FromEntropy::from_entropy(input)?),
-			3.. => Self::Eth(FromEntropy::from_entropy(input)?),
+			3 => Self::Eth(FromEntropy::from_entropy(input)?),
+			4.. => Self::Duqat(FromEntropy::from_entropy(input)?),
 		})
 	}
 }
@@ -389,6 +439,7 @@ impl AsRef<[u8]> for MultiSigner {
 			Self::Sr25519(ref who) => who.as_ref(),
 			Self::Ecdsa(ref who) => who.as_ref(),
 			Self::Eth(ref who) => who.as_ref(),
+			Self::Duqat(ref who) => who.as_ref(),
 		}
 	}
 }
@@ -411,6 +462,7 @@ impl traits::IdentifyAccount for MultiSigner {
 				address[..20].copy_from_slice(eth_address);
 				address.into()
 			},
+			Self::Duqat(who) => duqat::account_id(&who).into(),
 		}
 	}
 }
@@ -466,6 +518,23 @@ impl TryFrom<MultiSigner> for ecdsa::Public {
 	}
 }
 
+impl From<duqat::Public> for MultiSigner {
+	fn from(x: duqat::Public) -> Self {
+		Self::Duqat(x)
+	}
+}
+
+impl TryFrom<MultiSigner> for duqat::Public {
+	type Error = ();
+	fn try_from(m: MultiSigner) -> Result<Self, Self::Error> {
+		if let MultiSigner::Duqat(x) = m {
+			Ok(x)
+		} else {
+			Err(())
+		}
+	}
+}
+
 #[cfg(feature = "std")]
 impl std::fmt::Display for MultiSigner {
 	fn fmt(&self, fmt: &mut std::fmt::Formatter) -> std::fmt::Result {
@@ -474,6 +543,7 @@ impl std::fmt::Display for MultiSigner {
 			Self::Sr25519(who) => write!(fmt, "sr25519: {}", who),
 			Self::Ecdsa(who) => write!(fmt, "ecdsa: {}", who),
 			Self::Eth(who) => write!(fmt, "eth: {}", who),
+			Self::Duqat(who) => write!(fmt, "duqat: {}", who),
 		}
 	}
 }
@@ -496,6 +566,9 @@ impl Verify for MultiSignature {
 					.map_or(false, |pubkey| {
 						&MultiSigner::Eth(pubkey.into()).into_account() == signer
 					})
+			},
+			Self::Duqat(sig) => {
+				duqat::account_id(&sig.public) == who && sig.verify_halves(msg.get())
 			},
 		}
 	}
@@ -1259,6 +1332,68 @@ mod tests {
 		let multi_sig = MultiSignature::Eth(signature);
 		let multi_signer = MultiSigner::Eth(pair.public());
 		assert!(multi_sig.verify(msg, &multi_signer.into_account()));
+	}
+
+	fn duqat_signed(msg: &[u8]) -> (duqat::Pair, MultiSignature) {
+		let pair = duqat::Pair::from_seed(&[0x42; 32]);
+		let sig = DuqatSignature { public: pair.public(), signature: pair.sign(msg) };
+		(pair, MultiSignature::Duqat(sig))
+	}
+
+	#[test]
+	fn multi_signature_duqat_verify_works() {
+		let msg = &b"test-message"[..];
+		let (pair, multi_sig) = duqat_signed(msg);
+		let account = MultiSigner::from(pair.public()).into_account();
+		assert!(multi_sig.verify(msg, &account));
+		assert!(!multi_sig.verify(&b"other-message"[..], &account));
+	}
+
+	#[test]
+	fn multi_signature_duqat_rejects_a_key_that_is_not_the_account() {
+		let msg = &b"test-message"[..];
+		let (_, multi_sig) = duqat_signed(msg);
+		// A valid signature by key A does not authorise account B.
+		let other = duqat::Pair::from_seed(&[0x43; 32]);
+		let other_account = MultiSigner::from(other.public()).into_account();
+		assert!(!multi_sig.verify(msg, &other_account));
+		// Nor does it authorise the plain sr25519 account of its own sr25519 half.
+		let MultiSignature::Duqat(ref sig) = multi_sig else { unreachable!() };
+		let (sr_public, _) = duqat::split_public(&sig.public);
+		assert!(!multi_sig.verify(msg, &AccountId32::from(<[u8; 32]>::from(sr_public))));
+	}
+
+	#[test]
+	fn multi_signature_duqat_needs_both_halves() {
+		let msg = &b"test-message"[..];
+		let (pair, multi_sig) = duqat_signed(msg);
+		let account = MultiSigner::from(pair.public()).into_account();
+		let MultiSignature::Duqat(sig) = multi_sig else { unreachable!() };
+		for range in [0..64, 64..duqat::SIGNATURE_SERIALIZED_SIZE] {
+			let mut tampered = sig.clone();
+			tampered.signature.0[range.start] ^= 1;
+			assert!(!MultiSignature::Duqat(tampered).verify(msg, &account));
+		}
+	}
+
+	#[test]
+	fn multi_signature_duqat_encoding_is_pinned() {
+		// Index 4 after Ed25519, Sr25519, Ecdsa, Eth; wallets and indexers depend on it.
+		let (_, multi_sig) = duqat_signed(b"m");
+		let encoded = multi_sig.encode();
+		assert_eq!(encoded[0], 4);
+		assert_eq!(encoded.len(), 1 + 2624 + 4691);
+		assert_eq!(MultiSignature::max_encoded_len(), encoded.len());
+		assert_eq!(MultiSignature::decode(&mut &encoded[..]).unwrap(), multi_sig);
+		let signer = MultiSigner::from(duqat::Pair::from_seed(&[0x42; 32]).public());
+		assert_eq!(signer.encode()[0], 4);
+	}
+
+	#[test]
+	fn multi_signer_duqat_account_is_the_domain_hash() {
+		let public = duqat::Pair::from_seed(&[0x42; 32]).public();
+		let expected = pezsp_io::hashing::blake2_256(&[duqat::DOMAIN, public.as_slice()].concat());
+		assert_eq!(MultiSigner::from(public).into_account(), AccountId32::from(expected));
 	}
 
 	#[test]

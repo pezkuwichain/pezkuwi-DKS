@@ -4387,7 +4387,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "7ab67060fc6b8ef687992d439ca0fa36e7ed17e9a0b16b25b601e8757df720de"
 dependencies = [
  "data-encoding",
- "syn 1.0.109",
+ "syn 2.0.118",
 ]
 
 [[package]]
@@ -4731,6 +4731,18 @@ name = "dunce"
 version = "1.0.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "92773504d58c093f6de2459af4af33faa518c13451eb8f2b5698ed3d36e7c813"
+
+[[package]]
+name = "duqat-tx"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "clap",
+ "pezkuwi-subxt",
+ "pezsp-core",
+ "pezsp-runtime",
+ "tokio",
+]
 
 [[package]]
 name = "dyn-clonable"
@@ -20569,6 +20581,7 @@ dependencies = [
  "pezsp-std",
  "pezsp-storage",
  "primitive-types 0.13.1",
+ "qp-rusty-crystals-dilithium",
  "rand 0.8.6",
  "regex",
  "scale-info",
@@ -22302,6 +22315,15 @@ dependencies = [
  "log",
  "pprof2",
  "pyroscope",
+]
+
+[[package]]
+name = "qp-rusty-crystals-dilithium"
+version = "4.1.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "789877c169226a35d2ea686bbd9d506becc693f7bb0ee91acc03f74491e80c0f"
+dependencies = [
+ "zeroize",
 ]
 
 [[package]]

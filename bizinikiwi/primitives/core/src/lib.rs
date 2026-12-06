@@ -67,8 +67,10 @@ pub mod bandersnatch;
 #[cfg(feature = "bls-experimental")]
 pub mod bls;
 pub mod crypto_bytes;
+pub mod duqat;
 pub mod ecdsa;
 pub mod ed25519;
+pub mod ml_dsa;
 pub mod paired_crypto;
 pub mod sr25519;
 
