@@ -676,8 +676,11 @@ the truth.
 
 **What the state does decide, and why it is narrow.** Education is thirty of the hundred points
 of trust, and trust is candidacy for office, so somebody must decide which courses count toward
-standing — otherwise standing could simply be printed. Today that is root during the founding
-period, the council at a majority, or the President. It is a decision over what the register
+standing — otherwise standing could simply be printed. That decision belongs to two elected
+authorities, each of which can act without the other: the council at a majority, and the
+President (and, during the founding period, root). Neither can keep a course out of the register
+by refusing it — the President is the counterweight to a council majority closing ranks, and the
+council to a President acting alone. It is a decision over what the register
 *counts*, never over what may be taught, learned or published: a course the state declines to
 count can be taught and followed anywhere; it carries no standing, and nothing more.
 

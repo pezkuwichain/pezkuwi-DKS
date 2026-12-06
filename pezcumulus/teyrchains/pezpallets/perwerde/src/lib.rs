@@ -40,10 +40,12 @@
 //!
 //! ## Who opens a course
 //!
-//! `AdminOrigin`, which the runtime sets to root during the founding period, the council at a
-//! majority, or the President. Education is thirty of the hundred trust points and trust is
-//! candidacy for office, so somebody must decide what counts, or standing could be printed. The
-//! teacher is named in the call, because root and the council resolve to keyless accounts.
+//! `AdminOrigin`, which the runtime sets to the council at a majority or the President, either
+//! acting alone (and root during the founding period). Education is thirty of the hundred trust
+//! points and trust is candidacy for office, so somebody must decide what counts, or standing
+//! could be printed. Two independent elected paths mean neither can keep a course out by
+//! refusing it: the President counterweighs a council majority, and the council a President.
+//! The teacher is named in the call, because root and the council resolve to keyless accounts.
 //!
 //! ## Score
 //!
@@ -209,8 +211,8 @@ pub mod pezpallet {
 
 		/// The education minister: `WezireBelaw`.
 		///
-		/// Seeds the examiner corps and brings fraud to the court. Not a grader and not a
-		/// ratifier -- the minister decides what is taught, not who passed.
+		/// Seeds the examiner corps and brings fraud to the court. Not a grader, not a ratifier,
+		/// and not among those who open courses (`AdminOrigin`).
 		type EducationMinisterOrigin: EnsureOrigin<Self::RuntimeOrigin>;
 
 		/// Who annuls a fraudulent course. The court.
