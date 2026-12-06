@@ -146,7 +146,11 @@ blockquote{border-left:4px solid var(--green);margin:1.2em 0;padding:6px 18px;ba
         <li><a href="#names">5.7. The .kurd Names &#8212; an Address No Foreign Court Can Rewrite</a></li>
       </ul>
     </li>
-    <li><a href="#trust">6. Trust</a></li>
+    <li><a href="#trust">6. Trust</a>
+      <ul>
+        <li><a href="#perwerde">6.1. Perwerde &#8212; Learning the State Counts, and Truth It Does Not Own</a></li>
+      </ul>
+    </li>
     <li><a href="#tnpos">7. TNPoS &#8212; the Validator Pool</a>
       <ul>
         <li><a href="#gate">7.1. Membership is a Gate, Not a Ranking</a></li>
@@ -719,6 +723,21 @@ blockquote{border-left:4px solid var(--green);margin:1.2em 0;padding:6px 18px;ba
 <p><strong>But capital is the smallest component.</strong> Stake carries the lowest weight of the four, and its own scale saturates: the amount tiers stop rewarding size above 750 HEZ, and the largest remaining multiplier comes from <em>holding for twelve months</em>, not from holding more.</p>
 <p><strong>Offices are excluded.</strong> Holding an office adds nothing to the tiki component &#8212; the code filters offices out before summing. Otherwise power would compound: an office would raise trust, trust would qualify for more offices, and the register would drift toward whoever already held it.</p>
 <p><strong>Where the stake figure comes from.</strong> This chain reads a citizen's stake in one of two ways. The first, for stake on the Asset Hub, needs nobody's word: anyone may submit a proof that reaches the account's bond under a relay block this chain has kept, and the proof either hashes to that block or is refused. It is free when it changes what is recorded, so a fall in somebody else's stake is as cheap to report as a rise in one's own, and it overrides any figure a notary has filed. The second, which also covers direct staking on the relay chain, is a notary's report. A notary must first lock 50,000 HEZ as a bond, and a report waits an hour before it counts. In that hour any member of the council can freeze it, and the court or the council can then hand the bond to the treasury. Either way the twelve-month clock counts only up to fourteen days past the newest confirmation. If confirmations stop, the multiplier stops with them, rather than climbing on data nobody is checking any more.</p>
+
+<h3 id="perwerde">6.1. Perwerde &#8212; Learning the State Counts, and Truth It Does Not Own</h3>
+<p><strong>The state does not manufacture ideology.</strong> Beliefs, philosophies and political positions belong to citizens, to their communities and to civil society. The state&#8217;s part is to referee among them and to provide the services everyone needs, not to take a side in what people think. Education is where a state is most tempted to forget this, because a single curriculum is the cheapest way to make every citizen alike, and a population that has memorised the same answers is easy to govern and incapable of finding new ones. Perwerde is built on the opposite principle: what is taught is a body of understanding that stays open to doubt, test and revision &#8212; what is true today is not promised to be true tomorrow &#8212; and the institution&#8217;s task is to make learning possible and to record it honestly, not to certify that what was learned is the truth.</p>
+<p><strong>The mechanism follows from that.</strong></p>
+<ul>
+  <li><strong>Anyone may learn.</strong> Any account may enrol in any course, citizen or not, and what a non-citizen learns counts once they are a citizen. In a full class a citizen may take the seat of a non-citizen who has no result yet, and nothing else ranks one learner above another.</li>
+  <li><strong>The chain holds no syllabus.</strong> A course is a name, a description and a link to content kept off chain. There is no call that edits, filters or approves what a course teaches.</li>
+  <li><strong>Teachers are graded by teachers, never by an office.</strong> The teacher records pass or fail; no result counts until five other teachers (Mamoste) ratify it, and a teacher can neither enrol in nor ratify their own course. Neither the minister nor any other officeholder grades anybody.</li>
+  <li><strong>A course&#8217;s worth is fixed when it opens</strong>, at most 1,000 points, so no teacher can give one student more than another for the same work. It runs at least three months and at most a year, and results nobody will ratify expire and award nothing.</li>
+  <li><strong>Teaching is earned.</strong> The Mamoste title comes from completed courses &#8212; 15,000 points over at least five. To start the first examining boards the education minister may name at most a hundred honorary teachers, and no more.</li>
+  <li><strong>Fraud goes to the court.</strong> The minister can report a course; only the court can annul it, and annulment takes back every point the course awarded and stays on its ratifiers&#8217; record.</li>
+  <li><strong>Learning is not rationed; its political weight is.</strong> Fifty completed courses count toward standing. Study beyond that is free and is still recorded, but it adds no weight.</li>
+</ul>
+<p><strong>What the state does decide, and why it is narrow.</strong> Education is thirty of the hundred points of trust, and trust is candidacy for office, so somebody must decide which courses count toward standing &#8212; otherwise standing could simply be printed. Today that is root during the founding period, the council at a majority, or the President. It is a decision over what the register <em>counts</em>, never over what may be taught, learned or published: a course the state declines to count can be taught and followed anywhere; it carries no standing, and nothing more.</p>
+<p>The state does not decide what its citizens think. It provides, and protects, the conditions in which they can think for themselves.</p>
 
 <h2 id="tnpos">7. TNPoS &#8212; the Validator Pool</h2>
 <p>Nominated proof-of-stake elects the wealthiest set that nomination can assemble. Over time that is the same set. <strong>TNPoS breaks the correlation by construction</strong>: it fills the committee from nine independent strata and gives each stratum the same number of seats regardless of how much stake sits behind it. Each stratum seats three validators; a full committee is twenty-seven.</p>

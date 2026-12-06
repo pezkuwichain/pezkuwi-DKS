@@ -639,6 +639,51 @@ then hand the bond to the treasury. Either way the twelve-month clock counts onl
 fourteen days past the newest confirmation. If confirmations stop, the multiplier stops with
 them, rather than climbing on data nobody is checking any more.
 
+
+### 6.1 Perwerde — learning the state counts, and truth it does not own
+
+**The state does not manufacture ideology.** Beliefs, philosophies and political positions
+belong to citizens, to their communities and to civil society. The state's part is to referee
+among them and to provide the services everyone needs, not to take a side in what people think.
+Education is where a state is most tempted to forget this, because a single curriculum is the
+cheapest way to make every citizen alike, and a population that has memorised the same answers
+is easy to govern and incapable of finding new ones. Perwerde is built on the opposite
+principle: what is taught is a body of understanding that stays open to doubt, test and
+revision — what is true today is not promised to be true tomorrow — and the institution's task
+is to make learning possible and to record it honestly, not to certify that what was learned is
+the truth.
+
+**The mechanism follows from that.**
+
+- **Anyone may learn.** Any account may enrol in any course, citizen or not, and what a
+  non-citizen learns counts once they are a citizen. In a full class a citizen may take the seat
+  of a non-citizen who has no result yet, and nothing else ranks one learner above another.
+- **The chain holds no syllabus.** A course is a name, a description and a link to content kept
+  off chain. There is no call that edits, filters or approves what a course teaches.
+- **Teachers are graded by teachers, never by an office.** The teacher records pass or fail; no
+  result counts until five other teachers (Mamoste) ratify it, and a teacher can neither enrol in
+  nor ratify their own course. Neither the minister nor any other officeholder grades anybody.
+- **A course's worth is fixed when it opens**, at most 1,000 points, so no teacher can give one
+  student more than another for the same work. It runs at least three months and at most a
+  year, and results nobody will ratify expire and award nothing.
+- **Teaching is earned.** The Mamoste title comes from completed courses — 15,000 points over at
+  least five. To start the first examining boards the education minister may name at most a
+  hundred honorary teachers, and no more.
+- **Fraud goes to the court.** The minister can report a course; only the court can annul it, and
+  annulment takes back every point the course awarded and stays on its ratifiers' record.
+- **Learning is not rationed; its political weight is.** Fifty completed courses count toward
+  standing. Study beyond that is free and is still recorded, but it adds no weight.
+
+**What the state does decide, and why it is narrow.** Education is thirty of the hundred points
+of trust, and trust is candidacy for office, so somebody must decide which courses count toward
+standing — otherwise standing could simply be printed. Today that is root during the founding
+period, the council at a majority, or the President. It is a decision over what the register
+*counts*, never over what may be taught, learned or published: a course the state declines to
+count can be taught and followed anywhere; it carries no standing, and nothing more.
+
+The state does not decide what its citizens think. It provides, and protects, the conditions in
+which they can think for themselves.
+
 ---
 
 ## 7. TNPoS — the validator pool
