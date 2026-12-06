@@ -1394,6 +1394,9 @@ mod tests {
 		let public = duqat::Pair::from_seed(&[0x42; 32]).public();
 		let expected = pezsp_io::hashing::blake2_256(&[duqat::DOMAIN, public.as_slice()].concat());
 		assert_eq!(MultiSigner::from(public).into_account(), AccountId32::from(expected));
+		// The bare key names the same account, so `key generate`/`vanity` print what the chain
+		// will see.
+		assert_eq!(IdentifyAccount::into_account(public), AccountId32::from(expected));
 	}
 
 	#[test]
