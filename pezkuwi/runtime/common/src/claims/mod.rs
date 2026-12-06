@@ -498,11 +498,26 @@ pub mod pezpallet {
 	}
 
 	#[pezpallet::validate_unsigned]
-	impl<T: Config> ValidateUnsigned for Pezpallet<T> {
+	impl<T: Config> ValidateUnsigned for Pezpallet<T>
+	where
+		<T as pezframe_system::Config>::RuntimeCall: From<Call<T>>,
+	{
 		type Call = Call<T>;
 
 		fn validate_unsigned(_source: TransactionSource, call: &Self::Call) -> TransactionValidity {
 			const PRIORITY: u64 = 100;
+
+			// A call the runtime's filter refuses would only fail at dispatch, and an unsigned
+			// claim pays no fee, so letting it through validation would hand out free block
+			// space. The emergency (`post-quantum-only`) runtime filters both ECDSA claims; an
+			// ordinary runtime filters nothing and this changes nothing there.
+			{
+				use pezframe_support::traits::Contains;
+				let runtime_call = <T as pezframe_system::Config>::RuntimeCall::from(call.clone());
+				if !<T as pezframe_system::Config>::BaseCallFilter::contains(&runtime_call) {
+					return Err(InvalidTransaction::Call.into());
+				}
+			}
 
 			let (maybe_signer, maybe_statement) = match call {
 				// <weight>

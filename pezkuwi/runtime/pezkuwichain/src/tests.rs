@@ -956,6 +956,24 @@ mod emergency {
 	}
 
 	#[test]
+	fn a_filtered_claim_is_refused_at_validation_not_only_at_dispatch() {
+		use pezsp_runtime::{
+			traits::ValidateUnsigned,
+			transaction_validity::{InvalidTransaction, TransactionSource},
+		};
+		let call = claims::Call::<Runtime>::claim {
+			dest: pezsp_keyring::Sr25519Keyring::Alice.to_account_id(),
+			ethereum_signature: EcdsaSignature([0; 65]),
+		};
+		// Without the filter check this would be a signature error; the filter answers first,
+		// so the unsigned call never reaches the pool, let alone a block.
+		assert_eq!(
+			<Claims as ValidateUnsigned>::validate_unsigned(TransactionSource::External, &call),
+			Err(InvalidTransaction::Call.into()),
+		);
+	}
+
+	#[test]
 	fn a_crowdloan_verifier_must_sign_with_duqat() {
 		let contribute = |signature| {
 			RuntimeCall::Crowdloan(crowdloan::Call::contribute {
