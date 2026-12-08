@@ -166,7 +166,15 @@ pub mod fast_runtime_binary {
 	include!(concat!(env!("OUT_DIR"), "/fast_runtime_binary.rs"));
 }
 
+/// Spec version of the normal build. The emergency build (`post-quantum-only`) of the same
+/// commit is one higher, so that it can replace the normal build on a live chain: `set_code`
+/// takes only a higher spec version. A real emergency then needs no new commit, only a build.
+const SPEC_VERSION: u32 = 1_020_010;
+/// Transaction version, the same in both builds.
+const TRANSACTION_VERSION: u32 = 26;
+
 /// Runtime version (Pezkuwichain).
+#[cfg(not(feature = "post-quantum-only"))]
 #[pezsp_version::runtime_version]
 pub const VERSION: RuntimeVersion = RuntimeVersion {
 	spec_name: alloc::borrow::Cow::Borrowed("pezkuwichain"),
@@ -177,6 +185,28 @@ pub const VERSION: RuntimeVersion = RuntimeVersion {
 	apis: RUNTIME_API_VERSIONS,
 	transaction_version: 26,
 	system_version: 1,
+};
+
+/// Runtime version of the emergency post-quantum-only build.
+#[cfg(feature = "post-quantum-only")]
+#[pezsp_version::runtime_version]
+pub const VERSION: RuntimeVersion = RuntimeVersion {
+	spec_name: alloc::borrow::Cow::Borrowed("pezkuwichain"),
+	impl_name: alloc::borrow::Cow::Borrowed("pezkuwichain"),
+	authoring_version: 0,
+	spec_version: 1_020_011,
+	impl_version: 0,
+	apis: RUNTIME_API_VERSIONS,
+	transaction_version: 26,
+	system_version: 1,
+};
+
+// The version macro takes literals only, so the two blocks repeat the numbers; this keeps them
+// in step with the constants above.
+const _: () = {
+	let offset = if cfg!(feature = "post-quantum-only") { 1 } else { 0 };
+	assert!(VERSION.spec_version == SPEC_VERSION + offset);
+	assert!(VERSION.transaction_version == TRANSACTION_VERSION);
 };
 
 /// The BABE epoch configuration at genesis.

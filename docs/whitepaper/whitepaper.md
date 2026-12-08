@@ -1176,8 +1176,9 @@ than stores of value, and they move when a replacement exists. The elliptic-curv
 stay, for bridges and hardware wallets — and so does the way out of them: every runtime is also
 built, on every commit, as an emergency runtime that accepts only duqat. It refuses every
 Ed25519, Sr25519 and ECDSA signature and every Ethereum-signed transaction on the Asset Hub, and
-changes nothing else, so on the day elliptic curves are shown broken it is a runtime upgrade
-through the court's whitelist, not a redesign.
+changes nothing else. Its spec version is one above the normal build of the same commit, so on
+the day elliptic curves are shown broken it needs no new code: the running commit is built with
+the emergency switch and enacted as a runtime upgrade through the court's whitelist.
 
 **At the economic layer**, slashing removes stake, and the removed stake becomes treasury
 rather than vanishing.
