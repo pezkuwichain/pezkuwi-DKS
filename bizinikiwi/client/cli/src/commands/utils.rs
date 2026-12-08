@@ -296,6 +296,9 @@ macro_rules! with_crypto_scheme {
 			$crate::CryptoScheme::Ed25519 => {
 				$method::<pezsp_core::ed25519::Pair, $($generics),*>($($params),*)
 			}
+			$crate::CryptoScheme::Duqat => {
+				$method::<pezsp_core::duqat::Pair, $($generics),*>($($params),*)
+			}
 		}
 	};
 }

@@ -105,9 +105,15 @@ use xcm_runtime_pezapis::{
 use weights::{BlockExecutionWeight, ExtrinsicBaseWeight, RocksDbWeight};
 
 use teyrchains_common::{
-	impls::DealWithFees, AccountId, Balance, BlockNumber, Hash, Header, Nonce, Signature,
+	impls::DealWithFees, AccountId, Balance, BlockNumber, Hash, Header, Nonce,
 	AVERAGE_ON_INITIALIZE_RATIO, NORMAL_DISPATCH_RATIO,
 };
+// The signature this runtime accepts. The emergency build (`post-quantum-only`) refuses every
+// elliptic-curve signature and keeps only duqat; see `pezsp_runtime::PostQuantumOnly`.
+#[cfg(feature = "post-quantum-only")]
+use pezsp_runtime::PostQuantumOnly as Signature;
+#[cfg(not(feature = "post-quantum-only"))]
+use teyrchains_common::Signature;
 
 #[cfg(feature = "runtime-benchmarks")]
 use alloc::boxed::Box;

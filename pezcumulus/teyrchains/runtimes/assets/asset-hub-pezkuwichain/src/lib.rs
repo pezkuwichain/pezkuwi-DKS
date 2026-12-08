@@ -102,8 +102,14 @@ use teyrchains_common::{
 	impls::DealWithFees,
 	message_queue::{NarrowOriginToSibling, ParaIdToSibling},
 	AccountId, AssetIdForTrustBackedAssets, AuraId, Balance, BlockNumber, CollectionId, Hash,
-	Header, ItemId, Nonce, Signature, AVERAGE_ON_INITIALIZE_RATIO, NORMAL_DISPATCH_RATIO,
+	Header, ItemId, Nonce, AVERAGE_ON_INITIALIZE_RATIO, NORMAL_DISPATCH_RATIO,
 };
+// The signature this runtime accepts. The emergency build (`post-quantum-only`) refuses every
+// elliptic-curve signature and keeps only duqat; see `pezsp_runtime::PostQuantumOnly`.
+#[cfg(feature = "post-quantum-only")]
+use pezsp_runtime::PostQuantumOnly as Signature;
+#[cfg(not(feature = "post-quantum-only"))]
+use teyrchains_common::Signature;
 use xcm_config::{
 	ForeignAssetsConvertedConcreteId, GovernanceLocation, LocationToAccountId,
 	PoolAssetsConvertedConcreteId, PoolAssetsPalletLocation, TokenLocation,
@@ -1676,6 +1682,24 @@ impl EthExtra for EthExtraImpl {
 	type ExtensionV0 = TxExtension;
 	// No transaction extension version beyond 0 is accepted.
 	type ExtensionOtherVersions = pezsp_runtime::traits::InvalidVersion;
+
+	/// The emergency build refuses Ethereum-signed transactions outright: they are ECDSA, which
+	/// is exactly what that build exists to stop trusting.
+	#[cfg(feature = "post-quantum-only")]
+	fn try_into_checked_extrinsic(
+		_payload: &[u8],
+		_encoded_len: usize,
+	) -> Result<
+		generic::CheckedExtrinsic<
+			AccountId,
+			RuntimeCall,
+			TxExtension,
+			pezsp_runtime::traits::InvalidVersion,
+		>,
+		pezsp_runtime::transaction_validity::InvalidTransaction,
+	> {
+		Err(pezsp_runtime::transaction_validity::InvalidTransaction::BadProof)
+	}
 
 	fn get_eth_extension(nonce: u32, tip: Balance) -> Self::ExtensionV0 {
 		(

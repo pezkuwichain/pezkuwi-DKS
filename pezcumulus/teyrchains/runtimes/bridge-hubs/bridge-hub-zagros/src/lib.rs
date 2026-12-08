@@ -99,9 +99,15 @@ use pezsnowbridge_core::{AgentId, PricingParameters};
 use pezsnowbridge_outbound_queue_primitives::v1::{Command, Fee};
 use testnet_teyrchains_constants::zagros::{consensus::*, currency::*, fee::WeightToFee, time::*};
 use teyrchains_common::{
-	impls::DealWithFees, AccountId, Balance, BlockNumber, Hash, Header, Nonce, Signature,
+	impls::DealWithFees, AccountId, Balance, BlockNumber, Hash, Header, Nonce,
 	AVERAGE_ON_INITIALIZE_RATIO, NORMAL_DISPATCH_RATIO,
 };
+// The signature this runtime accepts. The emergency build (`post-quantum-only`) refuses every
+// elliptic-curve signature and keeps only duqat; see `pezsp_runtime::PostQuantumOnly`.
+#[cfg(feature = "post-quantum-only")]
+use pezsp_runtime::PostQuantumOnly as Signature;
+#[cfg(not(feature = "post-quantum-only"))]
+use teyrchains_common::Signature;
 use xcm::{Version as XcmVersion, VersionedLocation};
 
 /// The address format for describing accounts.

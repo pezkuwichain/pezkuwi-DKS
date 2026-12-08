@@ -639,6 +639,54 @@ then hand the bond to the treasury. Either way the twelve-month clock counts onl
 fourteen days past the newest confirmation. If confirmations stop, the multiplier stops with
 them, rather than climbing on data nobody is checking any more.
 
+
+### 6.1 Perwerde — learning the state counts, and truth it does not own
+
+**The state does not manufacture ideology.** Beliefs, philosophies and political positions
+belong to citizens, to their communities and to civil society. The state's part is to referee
+among them and to provide the services everyone needs, not to take a side in what people think.
+Education is where a state is most tempted to forget this, because a single curriculum is the
+cheapest way to make every citizen alike, and a population that has memorised the same answers
+is easy to govern and incapable of finding new ones. Perwerde is built on the opposite
+principle: what is taught is a body of understanding that stays open to doubt, test and
+revision — what is true today is not promised to be true tomorrow — and the institution's task
+is to make learning possible and to record it honestly, not to certify that what was learned is
+the truth.
+
+**The mechanism follows from that.**
+
+- **Anyone may learn.** Any account may enrol in any course, citizen or not, and what a
+  non-citizen learns counts once they are a citizen. In a full class a citizen may take the seat
+  of a non-citizen who has no result yet, and nothing else ranks one learner above another.
+- **The chain holds no syllabus.** A course is a name, a description and a link to content kept
+  off chain. There is no call that edits, filters or approves what a course teaches.
+- **Teachers are graded by teachers, never by an office.** The teacher records pass or fail; no
+  result counts until five other teachers (Mamoste) ratify it, and a teacher can neither enrol in
+  nor ratify their own course. Neither the minister nor any other officeholder grades anybody.
+- **A course's worth is fixed when it opens**, at most 1,000 points, so no teacher can give one
+  student more than another for the same work. It runs at least three months and at most a
+  year, and results nobody will ratify expire and award nothing.
+- **Teaching is earned.** The Mamoste title comes from completed courses — 15,000 points over at
+  least five. To start the first examining boards the education minister may name at most a
+  hundred honorary teachers, and no more.
+- **Fraud goes to the court.** The minister can report a course; only the court can annul it, and
+  annulment takes back every point the course awarded and stays on its ratifiers' record.
+- **Learning is not rationed; its political weight is.** Fifty completed courses count toward
+  standing. Study beyond that is free and is still recorded, but it adds no weight.
+
+**What the state does decide, and why it is narrow.** Education is thirty of the hundred points
+of trust, and trust is candidacy for office, so somebody must decide which courses count toward
+standing — otherwise standing could simply be printed. That decision belongs to two elected
+authorities, each of which can act without the other: the council at a majority, and the
+President (and, during the founding period, root). Neither can keep a course out of the register
+by refusing it — the President is the counterweight to a council majority closing ranks, and the
+council to a President acting alone. It is a decision over what the register
+*counts*, never over what may be taught, learned or published: a course the state declines to
+count can be taught and followed anywhere; it carries no standing, and nothing more.
+
+The state does not decide what its citizens think. It provides, and protects, the conditions in
+which they can think for themselves.
+
 ---
 
 ## 7. TNPoS — the validator pool
@@ -1108,6 +1156,29 @@ most likely to be the reason.
 chain that stops finalising still produces blocks and a chain that stops producing does not
 finalise garbage. Equivocation and disputes are reported on-chain.
 
+**At the signature layer, an account can be post-quantum.** Besides the elliptic-curve
+signatures every chain of this family accepts, the chain accepts *duqat* ("twofold"): an
+sr25519 signature and an ML-DSA-87 signature (FIPS 204, its highest security category) over the
+same transaction, and it needs both. A quantum computer that breaks elliptic curves still has
+to forge the lattice signature; a flaw found in the lattice scheme, which is young, still leaves
+the elliptic curve standing. The account id is a hash of both public keys under a domain tag, so
+it cannot be confused with any other kind of account, and each half of the signature is bound to
+the scheme, so neither is valid on its own anywhere else. The price is size: a duqat signature
+travels with its key, 7,315 bytes against 64, so a block holds about 530 duqat transfers rather
+than several thousand. The lattice half is verified inside the runtime, in about a fifth of a
+millisecond, so no node had to upgrade for it. Its arithmetic is Cryspen's libcrux, whose ML-DSA
+is partly formally verified, and the code pins it to known answers from Quantus Network's
+implementation, which Neodyme and HashCloak audited: on every key and signature compared, the
+two agree byte for byte. What is not post-quantum is consensus:
+validator session keys, block production's VRF, GRANDPA finality and BEEFY are elliptic-curve,
+because no standard post-quantum replacement for them exists yet. They are rotated keys rather
+than stores of value, and they move when a replacement exists. The elliptic-curve account types
+stay, for bridges and hardware wallets — and so does the way out of them: every runtime is also
+built, on every commit, as an emergency runtime that accepts only duqat. It refuses every
+Ed25519, Sr25519 and ECDSA signature and every Ethereum-signed transaction on the Asset Hub, and
+changes nothing else, so on the day elliptic curves are shown broken it is a runtime upgrade
+through the court's whitelist, not a redesign.
+
 **At the economic layer**, slashing removes stake, and the removed stake becomes treasury
 rather than vanishing.
 
@@ -1131,9 +1202,17 @@ A design document that lists only what works is an advertisement. This section i
 half, and it is written to be complete rather than reassuring: anything here is something a
 reader could otherwise find in the code and conclude we had hidden.
 
-**Nothing is outstanding.** The previous edition of this section listed thirteen items — ten
-agreed and unbuilt, three undecided. All ten are built. All three are decided, and the two
-that turned out to rest on a misreading of the code are gone rather than answered. What
+**One item is open, and it is new: post-quantum accounts from the first block.** The chain
+accepts duqat signatures (§10); what remains is everything that has to produce them. The
+foundation's wallets — the Android and iOS apps, the browser extension and the JavaScript
+library — create only duqat accounts; genesis allocations and the addresses presale buyers give
+are duqat addresses; and the emergency runtime that refuses the elliptic-curve account types,
+which is written and compiled on every commit (§10), is rehearsed on Zagros before genesis.
+Genesis waits for all three.
+
+**Otherwise nothing is outstanding.** The previous edition of this section listed thirteen
+items — ten agreed and unbuilt, three undecided. All ten are built. All three are decided, and
+the two that turned out to rest on a misreading of the code are gone rather than answered. What
 follows is where each went, and the one thing this design deliberately does not do.
 
 **Closed since the last edition, and described where they belong.** Listed here so that a
@@ -1254,6 +1333,7 @@ a solicitation, or investment advice.
 | **HEZ** | The native currency; 1 HEZ = 10¹² TYR |
 | **TYR** | The smallest unit of HEZ |
 | **PEZ** | The fixed-supply asset backing the citizens' reward pool and the state budget |
+| **duqat** | "Twofold": an account whose transactions carry an sr25519 and an ML-DSA-87 signature, both required; the post-quantum account |
 
 ---
 
@@ -1292,3 +1372,4 @@ a solicitation, or investment advice.
 | `.kurd` yearly rent — 3 / 4 / 5+ letters | 500 / 100 / 10 HEZ |
 | `.kurd` emergency suspension | 3 of 5 appointed by the President; 3 days, then the court |
 | Chains specified / running at genesis | 5 / 2 |
+| Duqat signature with its key / transfers per block | 7,315 bytes / ≈530 |

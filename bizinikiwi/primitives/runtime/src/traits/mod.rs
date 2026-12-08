@@ -110,6 +110,14 @@ impl IdentifyAccount for pezsp_core::ecdsa::Public {
 	}
 }
 
+/// A duqat key's account is the domain hash of the key, not the key itself: the key is 2624 bytes.
+impl IdentifyAccount for pezsp_core::duqat::Public {
+	type AccountId = crate::AccountId32;
+	fn into_account(self) -> crate::AccountId32 {
+		pezsp_core::duqat::account_id(&self).into()
+	}
+}
+
 #[cfg(feature = "bls-experimental")]
 impl IdentifyAccount for pezsp_core::ecdsa_bls381::Public {
 	type AccountId = Self;

@@ -47,9 +47,13 @@ use pezkuwi_primitives::{
 	CommittedCandidateReceiptV2 as CommittedCandidateReceipt, CoreIndex, CoreState, DisputeState,
 	ExecutorParams, GroupRotationInfo, Hash, Id as ParaId, InboundDownwardMessage,
 	InboundHrmpMessage, Moment, NodeFeatures, Nonce, OccupiedCoreAssumption,
-	PersistedValidationData, ScrapedOnChainVotes, SessionInfo, Signature, ValidationCode,
-	ValidationCodeHash, ValidatorId, ValidatorIndex, TEYRCHAIN_KEY_TYPE_ID,
+	PersistedValidationData, ScrapedOnChainVotes, SessionInfo, ValidationCode, ValidationCodeHash,
+	ValidatorId, ValidatorIndex, TEYRCHAIN_KEY_TYPE_ID,
 };
+// The signature this runtime accepts. The emergency build (`post-quantum-only`) refuses every
+// elliptic-curve signature and keeps only duqat; see `pezsp_runtime::PostQuantumOnly`.
+#[cfg(not(feature = "post-quantum-only"))]
+use pezkuwi_primitives::Signature;
 use pezkuwi_runtime_common::{
 	assigned_slots, auctions, claims, crowdloan, impl_runtime_weights, impls::ToAuthor,
 	paras_registrar, paras_sudo_wrapper, prod_or_fast, slots, traits::OnSwap, BlockHashCount,
@@ -77,6 +81,8 @@ use pezsp_consensus_beefy::{
 	mmr::{BeefyDataProvider, MmrLeafVersion},
 };
 use pezsp_genesis_builder::PresetId;
+#[cfg(feature = "post-quantum-only")]
+use pezsp_runtime::PostQuantumOnly as Signature;
 use scale_info::TypeInfo;
 use zagros_runtime_constants::system_teyrchain::{
 	coretime::TIMESLICE_PERIOD, ASSET_HUB_ID, BROKER_ID, PEOPLE_ID,
@@ -191,9 +197,37 @@ parameter_types! {
 	pub const SS58Prefix: u8 = 42;
 }
 
+/// The emergency build's call filter, for the two pallets that verify a signature themselves
+/// rather than through the runtime's signature type:
+/// - claims checks an Ethereum (ECDSA) signature, so `claim` and `claim_attest` are refused; Root's
+///   `mint_claim` and `move_claim` and the signed `attest` are unaffected;
+/// - crowdloan checks a verifier's `MultiSignature`, so a contribution is refused unless the
+///   verifier's signature is absent or duqat.
+#[cfg(feature = "post-quantum-only")]
+pub struct EmergencyCallFilter;
+#[cfg(feature = "post-quantum-only")]
+impl pezframe_support::traits::Contains<RuntimeCall> for EmergencyCallFilter {
+	fn contains(call: &RuntimeCall) -> bool {
+		use pezsp_runtime::MultiSignature;
+		match call {
+			RuntimeCall::Claims(claims::Call::claim { .. } | claims::Call::claim_attest { .. }) => {
+				false
+			},
+			RuntimeCall::Crowdloan(
+				crowdloan::Call::contribute { signature, .. }
+				| crowdloan::Call::contribute_all { signature, .. },
+			) => matches!(signature, None | Some(MultiSignature::Duqat(_))),
+			_ => true,
+		}
+	}
+}
+
 #[derive_impl(pezframe_system::config_preludes::RelayChainDefaultConfig)]
 impl pezframe_system::Config for Runtime {
+	#[cfg(not(feature = "post-quantum-only"))]
 	type BaseCallFilter = pezframe_support::traits::Everything;
+	#[cfg(feature = "post-quantum-only")]
+	type BaseCallFilter = EmergencyCallFilter;
 	type BlockWeights = BlockWeights;
 	type BlockLength = BlockLength;
 	type DbWeight = RocksDbWeight;

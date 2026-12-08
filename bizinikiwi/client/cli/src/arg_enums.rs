@@ -132,6 +132,8 @@ pub enum CryptoScheme {
 	Sr25519,
 	/// Use ecdsa.
 	Ecdsa,
+	/// Use duqat: sr25519 and ML-DSA-87 together (post-quantum account).
+	Duqat,
 }
 
 /// The type of the output format.

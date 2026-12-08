@@ -7,87 +7,50 @@
 
 //! # Perwerde (Education) Pezpallet
 //!
-//! A pezpallet for managing educational courses, student enrollments, and achievement tracking.
+//! ## Principle
 //!
-//! ## Overview
+//! The state does not manufacture ideology. Beliefs and philosophies belong to citizens, their
+//! communities and civil society; the state referees among them and provides services. What is
+//! taught here is treated as understanding that stays open to doubt, test and revision, and this
+//! pallet's task is to make learning possible and to record it honestly -- not to certify that
+//! what was learned is true. The state decides only which courses *count* toward standing, never
+//! what may be taught or learned. Whitepaper section 6.1.
 //!
-//! The Perwerde pezpallet implements an on-chain educational platform where:
-//! - Educators create and manage courses with IPFS-linked content
-//! - Students enroll in courses and track their progress
-//! - Course completion earns points that contribute to trust scores
-//! - Educational achievements are permanently recorded on-chain
+//! ## What follows from it
 //!
-//! ## Core Features
+//! - Anyone may enrol, citizen or not; what a non-citizen learns counts once they are a citizen.
+//!   In a full class a citizen may take the seat of an ungraded non-citizen
+//!   (`enroll_in_place_of`).
+//! - A course is a name, a description and an off-chain content link. No call edits, filters or
+//!   approves content.
+//! - The teacher records pass or fail (`record_result`) and submits (`submit_results`); nothing
+//!   counts until `RatificationsRequired` other teachers ratify (`ratify_results`). A teacher can
+//!   neither enrol in nor ratify their own course. No office grades anybody.
+//! - A course's worth is fixed when it opens, at most `MaxPointsPerCourse`; it runs between
+//!   `MinCourseDuration` and `MaxCourseDuration`, and unratified results expire
+//!   (`expire_course`) and award nothing.
+//! - Titles (Rewsenbîr, Mamoste, Axa) are earned from points over at least `MinCoursesForRole`
+//!   courses. The education minister may seed at most `MaxHonoraryMamoste` teachers to start the
+//!   boards (`appoint_honorary_mamoste`).
+//! - The minister reports fraud (`report_course_fraud`); only the court annuls
+//!   (`annul_course`), which takes back every point awarded and records it against the
+//!   ratifiers.
+//! - `RewardedCourseLimit` courses count toward standing; study beyond is recorded and
+//!   unweighted.
 //!
-//! ### Course Management
-//! - Admins create courses with name, description, and content links (IPFS)
-//! - Courses can be active or archived
-//! - Each course has a unique ID and owner
-//! - Course metadata is immutable after creation
+//! ## Who opens a course
 //!
-//! ### Student Enrollment
-//! - Students enroll in active courses
-//! - One enrollment per student per course
-//! - Enrollment history tracked with block numbers
-//! - Students can be enrolled in multiple courses simultaneously
+//! `AdminOrigin`, which the runtime sets to the council at a majority or the President, either
+//! acting alone (and root during the founding period). Education is thirty of the hundred trust
+//! points and trust is candidacy for office, so somebody must decide what counts, or standing
+//! could be printed. Two independent elected paths mean neither can keep a course out by
+//! refusing it: the President counterweighs a council majority, and the council a President.
+//! The teacher is named in the call, because root and the council resolve to keyless accounts.
 //!
-//! ### Completion & Points
-//! - Course owners mark student completions
-//! - Points awarded upon completion
-//! - Points contribute to Perwerde score for trust calculation
-//! - Completion timestamps recorded permanently
+//! ## Score
 //!
-//! ## Perwerde Score System
-//!
-//! The Perwerde score is derived from total education points:
-//! - Each completed course awards points
-//! - Points accumulate over time
-//! - Score used by `pezpallet-trust` for composite trust calculation
-//! - Higher education achievement improves ecosystem standing
-//!
-//! ## Interface
-//!
-//! ### Extrinsics
-//!
-//! - `create_course(name, description, content_link)` - Create new educational course (admin)
-//! - `enroll_student(course_id)` - Enroll in an active course (user)
-//! - `mark_course_completed(student, course_id, points)` - Award completion points (course owner)
-//! - `archive_course(course_id)` - Archive a course (course owner)
-//!
-//! ### Storage
-//!
-//! - `Courses` - Course metadata indexed by course ID
-//! - `NextCourseId` - Auto-incrementing course ID counter
-//! - `Enrollments` - Enrolment records, keyed (course_id, student) so a class reads by prefix
-//! - `StudentCourses` - Per-student list of enrolled course IDs
-//!
-//! ### Integration
-//!
-//! - Implements `PerwerdeScoreProvider` trait for `pezpallet-trust`
-//! - Education scores contribute to validator eligibility
-//! - Course completion history visible to governance
-//!
-//! ## Security Features
-//!
-//! - Only course owners can mark completions
-//! - Active courses required for enrollment
-//! - No duplicate enrollments
-//! - Maximum courses per student limit
-//! - Admin-only course creation
-//!
-//! ## Runtime Integration Example
-//!
-//! ```ignore
-//! impl pezpallet_perwerde::Config for Runtime {
-//!     type RuntimeEvent = RuntimeEvent;
-//!     type AdminOrigin = EnsureRoot<AccountId>;
-//!     type WeightInfo = pezpallet_perwerde::weights::BizinikiwiWeight<Runtime>;
-//!     type MaxCourseNameLength = ConstU32<128>;
-//!     type MaxCourseDescLength = ConstU32<512>;
-//!     type MaxCourseLinkLength = ConstU32<256>;
-//!     type MaxStudentsPerCourse = ConstU32<100>;
-//! }
-//! ```
+//! `get_perwerde_score` is the sum of points from rewarded courses, read by `pezpallet-trust`
+//! through `PerwerdeScoreProvider`.
 
 extern crate alloc;
 
@@ -248,8 +211,8 @@ pub mod pezpallet {
 
 		/// The education minister: `WezireBelaw`.
 		///
-		/// Seeds the examiner corps and brings fraud to the court. Not a grader and not a
-		/// ratifier -- the minister decides what is taught, not who passed.
+		/// Seeds the examiner corps and brings fraud to the court. Not a grader, not a ratifier,
+		/// and not among those who open courses (`AdminOrigin`).
 		type EducationMinisterOrigin: EnsureOrigin<Self::RuntimeOrigin>;
 
 		/// Who annuls a fraudulent course. The court.

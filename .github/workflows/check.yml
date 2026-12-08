@@ -242,6 +242,34 @@ jobs:
             -p coretime-zagros-runtime \
             -p collectives-zagros-runtime
 
+      # The emergency runtimes: the same eleven built with `post-quantum-only`, which refuses
+      # every elliptic-curve account signature. They are enacted on the day elliptic curves are
+      # shown broken, so they have to compile on every commit, not on that day. Only the runtime
+      # crates differ from the build above; the dependencies are reused.
+      - name: Build the emergency post-quantum-only runtime WASM (check)
+        run: |
+          cargo check --locked \
+            -p pezkuwichain-runtime \
+            -p zagros-runtime \
+            -p asset-hub-pezkuwichain-runtime \
+            -p asset-hub-zagros-runtime \
+            -p people-pezkuwichain-runtime \
+            -p people-zagros-runtime \
+            -p pezbridge-hub-pezkuwichain-runtime \
+            -p pezbridge-hub-zagros-runtime \
+            -p coretime-pezkuwichain-runtime \
+            -p coretime-zagros-runtime \
+            -p collectives-zagros-runtime \
+            --features pezkuwichain-runtime/post-quantum-only,zagros-runtime/post-quantum-only,asset-hub-pezkuwichain-runtime/post-quantum-only,asset-hub-zagros-runtime/post-quantum-only,people-pezkuwichain-runtime/post-quantum-only,people-zagros-runtime/post-quantum-only,pezbridge-hub-pezkuwichain-runtime/post-quantum-only,pezbridge-hub-zagros-runtime/post-quantum-only,coretime-pezkuwichain-runtime/post-quantum-only,coretime-zagros-runtime/post-quantum-only,collectives-zagros-runtime/post-quantum-only
+
+      # What the relay's emergency build refuses beyond the signature type: the claims and
+      # crowdloan pallets check signatures themselves, and its call filter is what stops them.
+      - name: Test the relay emergency call filter
+        run: |
+          SKIP_WASM_BUILD=1 cargo test --locked -p pezkuwichain-runtime -p zagros-runtime \
+            --features pezkuwichain-runtime/post-quantum-only,zagros-runtime/post-quantum-only \
+            -- emergency::
+
       # Type-checking a runtime says the parts fit together. It says nothing about what the
       # assembled thing does, and this repository has a `collectives-zagros` assertion that has
       # been wrong since the fork arrived -- it asserted upstream's arrangement, where

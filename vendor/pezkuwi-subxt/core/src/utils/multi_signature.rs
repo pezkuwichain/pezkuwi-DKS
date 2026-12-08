@@ -19,4 +19,9 @@ pub enum MultiSignature {
 	Sr25519([u8; 64]),
 	/// An ECDSA/SECP256k1 signature (a 512-bit value, plus 8 bits for recovery ID).
 	Ecdsa([u8; 65]),
+	/// An ECDSA/SECP256k1 signature whose account id is derived from the Ethereum address.
+	Eth([u8; 65]),
+	/// A hybrid sr25519 + ML-DSA-87 signature: the signer's 2624-byte public key followed by the
+	/// 4691-byte signature. Encodes exactly as `pezsp_runtime::DuqatSignature`.
+	Duqat([u8; 2624], [u8; 4691]),
 }
