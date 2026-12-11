@@ -169,7 +169,7 @@ pub mod fast_runtime_binary {
 /// Spec version of the normal build. The emergency build (`post-quantum-only`) of the same
 /// commit is one higher, so that it can replace the normal build on a live chain: `set_code`
 /// takes only a higher spec version. A real emergency then needs no new commit, only a build.
-const SPEC_VERSION: u32 = 1_020_018;
+const SPEC_VERSION: u32 = 1_020_020;
 /// Transaction version, the same in both builds.
 const TRANSACTION_VERSION: u32 = 26;
 
@@ -180,7 +180,7 @@ pub const VERSION: RuntimeVersion = RuntimeVersion {
 	spec_name: alloc::borrow::Cow::Borrowed("zagros"),
 	impl_name: alloc::borrow::Cow::Borrowed("zagros"),
 	authoring_version: 0,
-	spec_version: 1_020_018,
+	spec_version: 1_020_020,
 	impl_version: 0,
 	apis: RUNTIME_API_VERSIONS,
 	transaction_version: 26,
@@ -194,7 +194,7 @@ pub const VERSION: RuntimeVersion = RuntimeVersion {
 	spec_name: alloc::borrow::Cow::Borrowed("zagros"),
 	impl_name: alloc::borrow::Cow::Borrowed("zagros"),
 	authoring_version: 0,
-	spec_version: 1_020_019,
+	spec_version: 1_020_021,
 	impl_version: 0,
 	apis: RUNTIME_API_VERSIONS,
 	transaction_version: 26,

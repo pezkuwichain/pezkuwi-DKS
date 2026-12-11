@@ -549,7 +549,7 @@ Pallets present on one twin only. Each must be recorded with its reason in
 
 ## zagros
 
-`pezkuwi/runtime/zagros/src/lib.rs` · spec `zagros` 1_020_018 · 57 pallets
+`pezkuwi/runtime/zagros/src/lib.rs` · spec `zagros` 1_020_020 · 57 pallets
 
 | index | pallet | crate |
 |---:|---|---|
