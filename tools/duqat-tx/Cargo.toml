@@ -2,7 +2,7 @@
 name = "duqat-tx"
 version = "0.1.0"
 edition.workspace = true
-description = "Derives duqat (sr25519 + ML-DSA-87) accounts and submits duqat-signed transfers, for testnet drills"
+description = "Derives duqat (sr25519 + ML-DSA-87) accounts and submits duqat-signed transfers and encoded calls, for testnet drills"
 authors = ["Dijital Kurdistan Tech Institute"]
 license = "Apache-2.0"
 homepage.workspace = true
