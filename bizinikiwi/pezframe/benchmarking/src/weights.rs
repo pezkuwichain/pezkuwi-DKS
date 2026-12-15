@@ -78,6 +78,7 @@ pub trait WeightInfo {
 	fn division(i: u32, ) -> Weight;
 	fn hashing() -> Weight;
 	fn sr25519_verification(i: u32, ) -> Weight;
+	fn duqat_verification(i: u32, ) -> Weight;
 }
 
 /// Weights for `pezframe_benchmarking` using the Bizinikiwi node and recommended hardware.
@@ -132,6 +133,17 @@ impl<T: pezframe_system::Config> WeightInfo for BizinikiwiWeight<T> {
 			// Standard Error: 4_782
 			.saturating_add(Weight::from_parts(40_986_205, 0).saturating_mul(i.into()))
 	}
+	/// The range of component `i` is `[0, 100]`.
+	fn duqat_verification(i: u32, ) -> Weight {
+		// Proof Size summary in bytes:
+		//  Measured:  `0`
+		//  Estimated: `0`
+		// Minimum execution time: 290_000 picoseconds.
+		Weight::from_parts(904_646_499, 0)
+			.saturating_add(Weight::from_parts(0, 0))
+			// Standard Error: 5_018_417
+			.saturating_add(Weight::from_parts(845_569_578, 0).saturating_mul(i.into()))
+	}
 }
 
 // For backwards compatibility and tests.
@@ -184,5 +196,16 @@ impl WeightInfo for () {
 		Weight::from_parts(4_020_225, 0)
 			// Standard Error: 4_782
 			.saturating_add(Weight::from_parts(40_986_205, 0).saturating_mul(i.into()))
+	}
+	/// The range of component `i` is `[0, 100]`.
+	fn duqat_verification(i: u32, ) -> Weight {
+		// Proof Size summary in bytes:
+		//  Measured:  `0`
+		//  Estimated: `0`
+		// Minimum execution time: 290_000 picoseconds.
+		Weight::from_parts(904_646_499, 0)
+			.saturating_add(Weight::from_parts(0, 0))
+			// Standard Error: 5_018_417
+			.saturating_add(Weight::from_parts(845_569_578, 0).saturating_mul(i.into()))
 	}
 }
