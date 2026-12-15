@@ -145,6 +145,14 @@ type NegativeImbalanceOf<T> = <<T as Config>::Currency as Currency<
 type AccountIdLookupOf<T> = <<T as pezframe_system::Config>::Lookup as StaticLookup>::Source;
 type ProviderOf<T> = Provider<BalanceOf<T>>;
 
+/// What the `set_username_for` benchmark leaves out: it signs with sr25519, and a duqat
+/// `OffchainSignature` costs [`pezsp_runtime::DUQAT_SIGNATURE_EXTRA_WEIGHT`] more to check.
+/// `validate_signature` may check it twice (raw, then `<Bytes>`-wrapped), and the caller decides
+/// which, so both are charged.
+pub fn signature_check_surcharge() -> pezframe_support::weights::Weight {
+	pezsp_runtime::DUQAT_SIGNATURE_EXTRA_WEIGHT.saturating_mul(2)
+}
+
 #[pezframe_support::pezpallet]
 pub mod pezpallet {
 	use super::*;
@@ -1156,7 +1164,8 @@ pub mod pezpallet {
 		///   - When combined with the suffix of the issuing authority be _less than_ the
 		///     `MaxUsernameLength`.
 		#[pezpallet::call_index(17)]
-		#[pezpallet::weight(T::WeightInfo::set_username_for(if *use_allocation { 1 } else { 0 }))]
+		#[pezpallet::weight(T::WeightInfo::set_username_for(if *use_allocation { 1 } else { 0 })
+			.saturating_add(if signature.is_some() { signature_check_surcharge() } else { pezframe_support::weights::Weight::zero() }))]
 		pub fn set_username_for(
 			origin: OriginFor<T>,
 			who: AccountIdLookupOf<T>,

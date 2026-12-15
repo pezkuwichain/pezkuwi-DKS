@@ -22,7 +22,7 @@
 pub use pezbp_pezkuwi_core::{
 	AccountId, AccountInfoStorageMapKeyProvider, AccountPublic, Balance, BlockNumber, Hash, Hasher,
 	Hashing, Header, Nonce, Perbill, Signature, SignedBlock, UncheckedExtrinsic,
-	EXTRA_STORAGE_PROOF_SIZE, TX_EXTRA_BYTES,
+	DUQAT_SIGNATURE_EXTRA_WEIGHT, EXTRA_STORAGE_PROOF_SIZE, TX_EXTRA_BYTES,
 };
 
 pub use teyrchains_common::{
@@ -73,7 +73,9 @@ parameter_types! {
 	pub BlockWeights: limits::BlockWeights = limits::BlockWeights::builder()
 		.base_block(BlockExecutionWeight::get())
 		.for_class(DispatchClass::all(), |weights| {
-			weights.base_extrinsic = ExtrinsicBaseWeight::get();
+			// As the runtimes do: every transaction is weighed as duqat-signed.
+			weights.base_extrinsic =
+				ExtrinsicBaseWeight::get().saturating_add(DUQAT_SIGNATURE_EXTRA_WEIGHT);
 		})
 		.for_class(DispatchClass::Normal, |weights| {
 			weights.max_total = Some(NORMAL_DISPATCH_RATIO * MAXIMUM_BLOCK_WEIGHT);
@@ -93,7 +95,10 @@ parameter_types! {
 	/// with the generic base weights. A hub that measured its own overhead describes itself with
 	/// [`block_weights_for_async_backing`] instead.
 	pub BlockWeightsForAsyncBacking: limits::BlockWeights =
-		block_weights_for_async_backing(BlockExecutionWeight::get(), ExtrinsicBaseWeight::get());
+		block_weights_for_async_backing(
+			BlockExecutionWeight::get(),
+			ExtrinsicBaseWeight::get().saturating_add(DUQAT_SIGNATURE_EXTRA_WEIGHT),
+		);
 }
 
 /// Weight limit of a Pezcumulus-based bridge hub block when async backing is enabled.

@@ -2966,3 +2966,18 @@ fn the_relay_cannot_descend_or_alias_into_a_teyrchain() {
 		"People's own message to the hub must still pass"
 	);
 }
+
+#[test]
+fn every_transaction_is_weighed_as_duqat_signed() {
+	use pezframe_support::{dispatch::DispatchClass, traits::Get};
+	// A transaction's weight cannot tell which scheme signed it, so the base weight carries
+	// the duqat verification cost for all of them (`pezsp_runtime::DUQAT_SIGNATURE_EXTRA_WEIGHT`).
+	let weights = asset_hub_zagros_runtime::RuntimeBlockWeights::get();
+	for class in [DispatchClass::Normal, DispatchClass::Operational, DispatchClass::Mandatory] {
+		assert_eq!(
+			weights.get(class).base_extrinsic,
+			asset_hub_zagros_runtime::weights::ExtrinsicBaseWeight::get()
+				+ pezsp_runtime::DUQAT_SIGNATURE_EXTRA_WEIGHT,
+		);
+	}
+}

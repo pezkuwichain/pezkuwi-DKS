@@ -3875,3 +3875,44 @@ fn clear_collection_metadata_works() {
 		assert_eq!(Balances::reserved_balance(&account(1)), 10);
 	});
 }
+
+#[test]
+fn pre_signed_calls_are_weighed_for_a_duqat_signature_checked_twice() {
+	use pezframe_support::dispatch::GetDispatchInfo;
+	let user_1_pair = pezsp_core::sr25519::Pair::from_string("//Alice", None).unwrap();
+	let signer = account(1);
+	let signature = MultiSignature::Sr25519(user_1_pair.sign(b"x"));
+	let surcharge = pezsp_runtime::DUQAT_SIGNATURE_EXTRA_WEIGHT.saturating_mul(2);
+
+	let mint_data = PreSignedMint {
+		collection: 0,
+		item: 0,
+		attributes: vec![],
+		metadata: vec![],
+		only_account: None,
+		deadline: 100000,
+		mint_price: None,
+	};
+	let call = crate::Call::<Test>::mint_pre_signed {
+		mint_data: Box::new(mint_data),
+		signature: signature.clone(),
+		signer: signer.clone(),
+	};
+	assert_eq!(
+		call.get_dispatch_info().call_weight,
+		<() as WeightInfo>::mint_pre_signed(0) + surcharge
+	);
+
+	let data = PreSignedAttributes {
+		collection: 0,
+		item: 0,
+		attributes: vec![],
+		namespace: AttributeNamespace::Account(signer.clone()),
+		deadline: 100000,
+	};
+	let call = crate::Call::<Test>::set_attributes_pre_signed { data, signature, signer };
+	assert_eq!(
+		call.get_dispatch_info().call_weight,
+		<() as WeightInfo>::set_attributes_pre_signed(0) + surcharge
+	);
+}

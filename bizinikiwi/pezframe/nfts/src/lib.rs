@@ -72,6 +72,14 @@ pub const LOG_TARGET: &'static str = "runtime::nfts";
 /// A type alias for the account ID type used in the dispatchable functions of this pezpallet.
 type AccountIdLookupOf<T> = <<T as SystemConfig>::Lookup as StaticLookup>::Source;
 
+/// What the benchmarks of the `*_pre_signed` calls leave out: they sign with sr25519, and a duqat
+/// `OffchainSignature` costs [`pezsp_runtime::DUQAT_SIGNATURE_EXTRA_WEIGHT`] more to check.
+/// `validate_signature` may check it twice (raw, then `<Bytes>`-wrapped), and the caller decides
+/// which, so both are charged.
+pub fn pre_signed_check_surcharge() -> pezframe_support::weights::Weight {
+	pezsp_runtime::DUQAT_SIGNATURE_EXTRA_WEIGHT.saturating_mul(2)
+}
+
 #[pezframe_support::pezpallet]
 pub mod pezpallet {
 	use super::*;
@@ -1902,7 +1910,7 @@ pub mod pezpallet {
 		/// Emits `AttributeSet` if the attributes were provided.
 		/// Emits `ItemMetadataSet` if the metadata was not empty.
 		#[pezpallet::call_index(37)]
-		#[pezpallet::weight(T::WeightInfo::mint_pre_signed(mint_data.attributes.len() as u32))]
+		#[pezpallet::weight(T::WeightInfo::mint_pre_signed(mint_data.attributes.len() as u32).saturating_add(pre_signed_check_surcharge()))]
 		pub fn mint_pre_signed(
 			origin: OriginFor<T>,
 			mint_data: Box<PreSignedMintOf<T, I>>,
@@ -1928,7 +1936,7 @@ pub mod pezpallet {
 		/// Emits `ItemAttributesApprovalAdded` if the approval wasn't set before.
 		/// Emits `PreSignedAttributesSet` on success.
 		#[pezpallet::call_index(38)]
-		#[pezpallet::weight(T::WeightInfo::set_attributes_pre_signed(data.attributes.len() as u32))]
+		#[pezpallet::weight(T::WeightInfo::set_attributes_pre_signed(data.attributes.len() as u32).saturating_add(pre_signed_check_surcharge()))]
 		pub fn set_attributes_pre_signed(
 			origin: OriginFor<T>,
 			data: PreSignedAttributesOf<T, I>,

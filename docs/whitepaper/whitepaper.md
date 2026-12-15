@@ -1165,8 +1165,13 @@ the elliptic curve standing. The account id is a hash of both public keys under 
 it cannot be confused with any other kind of account, and each half of the signature is bound to
 the scheme, so neither is valid on its own anywhere else. The price is size: a duqat signature
 travels with its key, 7,315 bytes against 64, so a block holds about 530 duqat transfers rather
-than several thousand. The lattice half is verified inside the runtime, in about a fifth of a
-millisecond, so no node had to upgrade for it. Its arithmetic is Cryspen's libcrux, whose ML-DSA
+than several thousand. The lattice half is verified inside the runtime, so no node had to
+upgrade for it, and that is the other price: on the reference machine a duqat signature takes
+about 0.85 milliseconds to verify there, an sr25519 one 0.07. A transaction's weight is settled
+after its signature is checked, when it no longer shows which scheme signed it, so every
+transaction is weighed as if it were duqat-signed. The elliptic-curve ones overpay by about
+three quarters of a millisecond; in exchange no block can run past its time budget on
+signatures it did not count. Its arithmetic is Cryspen's libcrux, whose ML-DSA
 is partly formally verified, and the code pins it to known answers from Quantus Network's
 implementation, which Neodyme and HashCloak audited: on every key and signature compared, the
 two agree byte for byte. What is not post-quantum is consensus:

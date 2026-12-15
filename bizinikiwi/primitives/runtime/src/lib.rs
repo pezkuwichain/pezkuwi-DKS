@@ -299,6 +299,21 @@ pub enum MultiSignature {
 	Duqat(Box<DuqatSignature>),
 }
 
+/// What verifying a duqat signature costs on top of a classic sr25519 one, in the runtime.
+///
+/// A transaction's weight is taken after its signature has been checked, from the checked form,
+/// which no longer says which scheme signed it. So the cost cannot be charged per scheme without
+/// changing that core type; every runtime that accepts [`MultiSignature`] adds this to its
+/// `base_extrinsic` instead, and every transaction is weighed as if it were duqat-signed. The
+/// classic schemes overpay by this much, which is the cheaper error: wallets make duqat accounts
+/// only, and an undercharged signature lets a block run past its time budget.
+///
+/// Measured, not estimated: `pezframe_benchmarking::baseline` `duqat_verification` minus
+/// `sr25519_verification` (the sr25519 half is already inside `ExtrinsicBaseWeight`), per
+/// signature, on the weights reference machine: 845_569_578 - 71_496_936 picoseconds
+/// (vmi3628515, Zagros runtime, compiled wasm, 2026-12-16). Re-measure it with the baseline.
+pub const DUQAT_SIGNATURE_EXTRA_WEIGHT: Weight = Weight::from_parts(774_072_642, 0);
+
 /// A duqat signature together with the public key that made it.
 #[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
 #[derive(

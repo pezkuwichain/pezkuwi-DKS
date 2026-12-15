@@ -36,7 +36,9 @@ parameter_types! {
 	/// `ensure_bridge_integrity` compares this with the runtime and goes red until they do.
 	pub BlockWeightsForAsyncBacking: limits::BlockWeights = block_weights_for_async_backing(
 		Weight::from_parts(WEIGHT_REF_TIME_PER_NANOS.saturating_mul(829_620), 3_144),
-		Weight::from_parts(WEIGHT_REF_TIME_PER_NANOS.saturating_mul(249_177), 474),
+		// The runtime adds the duqat verification cost to its measured base, and so does this.
+		Weight::from_parts(WEIGHT_REF_TIME_PER_NANOS.saturating_mul(249_177), 474)
+			.saturating_add(pezsp_runtime::DUQAT_SIGNATURE_EXTRA_WEIGHT),
 	);
 }
 

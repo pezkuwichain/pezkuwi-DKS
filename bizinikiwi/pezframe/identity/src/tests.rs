@@ -2237,3 +2237,21 @@ fn unbind_dangling_username_defensive_should_panic() {
 		);
 	});
 }
+
+#[test]
+fn set_username_for_is_weighed_for_a_duqat_signature_checked_twice() {
+	use pezframe_support::dispatch::GetDispatchInfo;
+	let call = |signature| crate::Call::<Test>::set_username_for {
+		who: account(1),
+		username: b"welati".to_vec(),
+		signature,
+		use_allocation: false,
+	};
+	let plain = <() as WeightInfo>::set_username_for(0);
+	assert_eq!(call(None).get_dispatch_info().call_weight, plain);
+	let signature = MultiSignature::Sr25519(pezsp_core::sr25519::Signature::from_raw([0u8; 64]));
+	assert_eq!(
+		call(Some(signature)).get_dispatch_info().call_weight,
+		plain + pezsp_runtime::DUQAT_SIGNATURE_EXTRA_WEIGHT.saturating_mul(2)
+	);
+}

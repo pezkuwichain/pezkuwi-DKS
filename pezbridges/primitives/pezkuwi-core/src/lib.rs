@@ -49,7 +49,7 @@ use pezsp_std::prelude::Vec;
 
 // Re-export's to avoid extra substrate dependencies in chain-specific crates.
 pub use pezframe_support::{weights::constants::ExtrinsicBaseWeight, Parameter};
-pub use pezsp_runtime::{traits::Convert, Perbill};
+pub use pezsp_runtime::{traits::Convert, Perbill, DUQAT_SIGNATURE_EXTRA_WEIGHT};
 
 pub mod teyrchains;
 
@@ -144,7 +144,9 @@ parameter_types! {
 	pub BlockWeights: limits::BlockWeights = limits::BlockWeights::builder()
 		.base_block(BlockExecutionWeight::get())
 		.for_class(DispatchClass::all(), |weights| {
-			weights.base_extrinsic = ExtrinsicBaseWeight::get();
+			// As the runtimes do: every transaction is weighed as duqat-signed.
+			weights.base_extrinsic =
+				ExtrinsicBaseWeight::get().saturating_add(DUQAT_SIGNATURE_EXTRA_WEIGHT);
 		})
 		.for_class(DispatchClass::Normal, |weights| {
 			weights.max_total = Some(NORMAL_DISPATCH_RATIO * MAXIMUM_BLOCK_WEIGHT);

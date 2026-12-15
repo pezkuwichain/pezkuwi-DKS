@@ -149,7 +149,10 @@ macro_rules! impl_runtime_weights {
 			pub BlockWeights: limits::BlockWeights = limits::BlockWeights::builder()
 				.base_block($runtime::weights::BlockExecutionWeight::get())
 				.for_class(DispatchClass::all(), |weights| {
-					weights.base_extrinsic = $runtime::weights::ExtrinsicBaseWeight::get();
+					// Every transaction is weighed as duqat-signed: see
+					// `pezsp_runtime::DUQAT_SIGNATURE_EXTRA_WEIGHT`.
+					weights.base_extrinsic = $runtime::weights::ExtrinsicBaseWeight::get()
+						.saturating_add(pezsp_runtime::DUQAT_SIGNATURE_EXTRA_WEIGHT);
 				})
 				.for_class(DispatchClass::Normal, |weights| {
 					weights.max_total = Some(NORMAL_DISPATCH_RATIO * MAXIMUM_BLOCK_WEIGHT);
