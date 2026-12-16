@@ -31,6 +31,22 @@ impl<T: Config> Pezpallet<T> {
 		(CurrentEra::<T>::get().saturating_add(1), commit_open)
 	}
 
+	/// Refuse a change to who is drawn once the seed can start to be seen.
+	///
+	/// The candidate lists are read when the era turns, and every reveal makes the seed
+	/// public a little more; after the last one anybody can compute the draw. If the pool
+	/// were still open then, a member holding several places in a stratum could try which of
+	/// them to withdraw -- or which new ones to add -- until the draw landed the seats on
+	/// theirs, and nine of twenty-seven seats stop finality. So the pool is fixed when the
+	/// commit half closes, while nobody yet knows anything about the seed, and opens again
+	/// when the era turns. What remains is giving up a place by losing what it stands on --
+	/// a stake, a citizenship -- which costs more than the seat it would steer.
+	pub(crate) fn ensure_pool_open() -> DispatchResult {
+		let (_, commit_open) = Self::round(pezframe_system::Pezpallet::<T>::block_number());
+		ensure!(commit_open, Error::<T>::PoolClosedForTheDraw);
+		Ok(())
+	}
+
 	pub(crate) fn do_commit_seed(who: T::AccountId, hash: [u8; 32]) -> DispatchResult {
 		ensure!(PoolMembers::<T>::contains_key(&who), Error::<T>::NotInPool);
 		let (era, commit_open) = Self::round(pezframe_system::Pezpallet::<T>::block_number());

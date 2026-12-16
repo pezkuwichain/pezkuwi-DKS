@@ -1734,3 +1734,33 @@ mod session_report_weight {
 		});
 	}
 }
+
+/// Once the commit half closes the seed starts to be seen, so who can be drawn is fixed until
+/// the era turns. Otherwise a member with several places in a stratum could withdraw or add
+/// them after the seed is known until the draw landed on theirs.
+#[test]
+fn the_pool_is_closed_while_the_seed_is_revealed() {
+	new_test_ext().execute_with(|| {
+		join_pool(ALICE);
+		set_perwerde(BOB, 1_000);
+		ensure_has_keys(BOB);
+		advance_to_reveal_window();
+
+		assert_noop!(
+			Tnpos::join(RuntimeOrigin::signed(BOB), StratumId::Perwerde),
+			Error::<Test>::PoolClosedForTheDraw
+		);
+		assert_noop!(
+			Tnpos::leave(RuntimeOrigin::signed(ALICE)),
+			Error::<Test>::PoolClosedForTheDraw
+		);
+		assert_noop!(
+			Tnpos::switch_stratum(RuntimeOrigin::signed(ALICE), StratumId::Stake),
+			Error::<Test>::PoolClosedForTheDraw
+		);
+
+		// The era turns, and the pool opens again for the next round's commit half.
+		run_to_block(pezpallet_tnpos::EraStart::<Test>::get() + EraLength::get());
+		assert_ok!(Tnpos::leave(RuntimeOrigin::signed(ALICE)));
+	});
+}

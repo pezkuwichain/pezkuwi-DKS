@@ -535,6 +535,9 @@ pub mod pezpallet {
 		/// The member still stands, or the chain cannot be sure they do not, so nobody but
 		/// the member may remove them.
 		StillStanding,
+		/// The pool is closed while the next committee's seed is being revealed; joining,
+		/// leaving and switching open again when the era turns.
+		PoolClosedForTheDraw,
 	}
 
 	#[pezpallet::genesis_config]
@@ -652,7 +655,9 @@ pub mod pezpallet {
 		#[pezpallet::call_index(0)]
 		#[pezpallet::weight(T::WeightInfo::join())]
 		pub fn join(origin: OriginFor<T>, stratum: StratumId) -> DispatchResult {
-			Self::do_join(ensure_signed(origin)?, stratum)
+			let who = ensure_signed(origin)?;
+			Self::ensure_pool_open()?;
+			Self::do_join(who, stratum)
 		}
 
 		/// Register the relay session keys this account will validate with.
@@ -791,6 +796,7 @@ pub mod pezpallet {
 		#[pezpallet::weight(T::WeightInfo::switch_stratum())]
 		pub fn switch_stratum(origin: OriginFor<T>, stratum: StratumId) -> DispatchResult {
 			let who = ensure_signed(origin)?;
+			Self::ensure_pool_open()?;
 			let current = PoolMembers::<T>::get(&who).ok_or(Error::<T>::NotInPool)?;
 			ensure!(current != stratum, Error::<T>::AlreadyInPool);
 			Self::has_room_in(stratum)?;
@@ -815,6 +821,10 @@ pub mod pezpallet {
 		pub fn purge_relay_keys(origin: OriginFor<T>) -> DispatchResult {
 			let who = ensure_signed(origin)?;
 			ensure!(RelayKeys::<T>::contains_key(&who), Error::<T>::NoRelayKeys);
+			// Purging takes the member out of the pool, so it is a way of leaving.
+			if PoolMembers::<T>::contains_key(&who) {
+				Self::ensure_pool_open()?;
+			}
 
 			T::SendKeysToRelay::purge_keys(&who).map_err(|_| Error::<T>::CouldNotReachRelay)?;
 			RelayKeys::<T>::remove(&who);
@@ -830,7 +840,9 @@ pub mod pezpallet {
 		#[pezpallet::call_index(1)]
 		#[pezpallet::weight(T::WeightInfo::leave())]
 		pub fn leave(origin: OriginFor<T>) -> DispatchResult {
-			Self::do_leave(ensure_signed(origin)?)
+			let who = ensure_signed(origin)?;
+			Self::ensure_pool_open()?;
+			Self::do_leave(who)
 		}
 
 		/// Remove a member who no longer stands, so the place goes to someone who does.
