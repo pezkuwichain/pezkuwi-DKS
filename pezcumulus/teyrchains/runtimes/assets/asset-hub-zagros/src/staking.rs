@@ -93,11 +93,6 @@ pezframe_election_provider_support::generate_solution_type!(
 	>(16)
 );
 
-ord_parameter_types! {
-	// Reference account, carried over with the upstream constant: 5GBoBNFP9TA7nAk82i6SUZJimerbdhxaRgyC2PVcdYQMdb8e
-	pub const ZagrosStakingMiner: AccountId = AccountId::from(hex_literal::hex!("b65991822483a6c3bd24b1dcf6afd3e270525da1f9c8c22a4373d1e1079e236a"));
-}
-
 #[cfg(feature = "runtime-benchmarks")]
 parameter_types! {
 	pub BenchElectionBounds: pezframe_election_provider_support::bounds::ElectionBounds =
@@ -131,10 +126,10 @@ impl multi_block::Config for Runtime {
 	type SignedValidationPhase = SignedValidationPhase;
 	type VoterSnapshotPerBlock = VoterSnapshotPerBlock;
 	type TargetSnapshotPerBlock = TargetSnapshotPerBlock;
-	type AdminOrigin =
-		EitherOfDiverse<EnsureRoot<AccountId>, EnsureSignedBy<ZagrosStakingMiner, AccountId>>;
-	type ManagerOrigin =
-		EitherOfDiverse<EnsureRoot<AccountId>, EnsureSignedBy<ZagrosStakingMiner, AccountId>>;
+	// Root only: the upstream constant here was an external staking-miner account whose key
+	// is held outside this network, and it could force election phases and results.
+	type AdminOrigin = EnsureRoot<AccountId>;
+	type ManagerOrigin = EnsureRoot<AccountId>;
 	type DataProvider = Staking;
 	type MinerConfig = Self;
 	type Verifier = MultiBlockElectionVerifier;

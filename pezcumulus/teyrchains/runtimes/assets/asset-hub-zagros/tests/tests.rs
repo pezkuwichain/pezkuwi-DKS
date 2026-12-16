@@ -2981,3 +2981,37 @@ fn every_transaction_is_weighed_as_duqat_signed() {
 		);
 	}
 }
+
+#[test]
+fn election_admin_and_manager_are_root_only() {
+	use pezpallet_election_provider_multi_block::{AdminOperation, ManagerOperation, Phase};
+	use pezsp_runtime::DispatchError;
+
+	ExtBuilder::<Runtime>::default().build().execute_with(|| {
+		pezframe_system::Pezpallet::<Runtime>::set_block_number(1);
+		// The external staking-miner account the upstream runtime trusted here
+		// (5GBoBNFP9TA7nAk82i6SUZJimerbdhxaRgyC2PVcdYQMdb8e); its key is held outside this
+		// network, so it must hold no election power.
+		let upstream_miner = AccountId::from(hex!(
+			"b65991822483a6c3bd24b1dcf6afd3e270525da1f9c8c22a4373d1e1079e236a"
+		));
+		assert_noop!(
+			asset_hub_zagros_runtime::MultiBlockElection::manage(
+				RuntimeOrigin::signed(upstream_miner.clone()),
+				ManagerOperation::ForceSetPhase(Phase::Emergency),
+			),
+			DispatchError::BadOrigin,
+		);
+		assert_noop!(
+			asset_hub_zagros_runtime::MultiBlockElection::admin(
+				RuntimeOrigin::signed(upstream_miner),
+				AdminOperation::SetMinUntrustedScore(Default::default()),
+			),
+			DispatchError::BadOrigin,
+		);
+		assert_ok!(asset_hub_zagros_runtime::MultiBlockElection::manage(
+			RuntimeOrigin::root(),
+			ManagerOperation::ForceSetPhase(Phase::Emergency),
+		));
+	});
+}
