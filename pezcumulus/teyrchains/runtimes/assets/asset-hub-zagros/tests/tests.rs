@@ -3036,25 +3036,35 @@ mod eras_follow_the_committee {
 		assert_ok!(asset_hub_zagros_runtime::Komite::set_committee(people, era, members));
 	}
 
-	/// Era 1 is active, started at session 1 under committee 1.
+	/// Era 1 is active, started at session 1, elected under committee 1. Written as state
+	/// rather than planned, so no election is left running for the next era to wait on.
 	fn era_one_active() {
-		ActiveEra::<Runtime>::put(ActiveEraInfo { index: 0, start: Some(0) });
-		CurrentEra::<Runtime>::put(0);
-		BondedEras::<Runtime>::put(pezframe_support::BoundedVec::truncate_from(vec![(0, 0)]));
 		seat(1);
-		// Not before half an era has run, then at once.
-		let mut session = 0;
-		while CurrentEra::<Runtime>::get() == Some(0) && session < SessionsPerEra::get() {
-			StakingSessionManager::end_session(session);
-			session += 1;
-		}
-		assert_eq!(session, SessionsPerEra::get() / 2, "the new committee did not plan an era");
+		asset_hub_zagros_runtime::Komite::note_era_planned();
+		asset_hub_zagros_runtime::Komite::note_era_activated();
+		CurrentEra::<Runtime>::put(1);
 		ActiveEra::<Runtime>::put(ActiveEraInfo { index: 1, start: Some(0) });
 		BondedEras::<Runtime>::put(pezframe_support::BoundedVec::truncate_from(vec![
 			(0, 0),
 			(1, 1),
 		]));
-		asset_hub_zagros_runtime::Komite::note_era_activated();
+	}
+
+	/// The first committee waits half an era like any other, then plans at once.
+	#[test]
+	fn a_first_committee_plans_after_half_an_era() {
+		ExtBuilder::<Runtime>::default().build().execute_with(|| {
+			ActiveEra::<Runtime>::put(ActiveEraInfo { index: 0, start: Some(0) });
+			CurrentEra::<Runtime>::put(0);
+			BondedEras::<Runtime>::put(pezframe_support::BoundedVec::truncate_from(vec![(0, 0)]));
+			seat(1);
+			let mut session = 0;
+			while CurrentEra::<Runtime>::get() == Some(0) && session < SessionsPerEra::get() {
+				StakingSessionManager::end_session(session);
+				session += 1;
+			}
+			assert_eq!(session, SessionsPerEra::get() / 2, "the new committee did not plan an era");
+		});
 	}
 
 	#[test]

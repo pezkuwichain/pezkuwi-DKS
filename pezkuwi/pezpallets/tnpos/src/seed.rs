@@ -41,9 +41,18 @@ impl<T: Config> Pezpallet<T> {
 	/// commit half closes, while nobody yet knows anything about the seed, and opens again
 	/// when the era turns. What remains is giving up a place by losing what it stands on --
 	/// a stake, a citizenship -- which costs more than the seat it would steer.
+	///
+	/// Only a round that is building a seed closes it: one with a commitment still to reveal
+	/// or a reveal already mixed in. A round nobody committed to draws nothing, so there is
+	/// nothing to steer and no reason to keep anyone in or out.
 	pub(crate) fn ensure_pool_open() -> DispatchResult {
-		let (_, commit_open) = Self::round(pezframe_system::Pezpallet::<T>::block_number());
-		ensure!(commit_open, Error::<T>::PoolClosedForTheDraw);
+		let (era, commit_open) = Self::round(pezframe_system::Pezpallet::<T>::block_number());
+		if commit_open {
+			return Ok(());
+		}
+		let seeding = NextSeed::<T>::get().is_some_and(|(_, e)| e == era)
+			|| SeedCommitments::<T>::iter_prefix(era).next().is_some();
+		ensure!(!seeding, Error::<T>::PoolClosedForTheDraw);
 		Ok(())
 	}
 
