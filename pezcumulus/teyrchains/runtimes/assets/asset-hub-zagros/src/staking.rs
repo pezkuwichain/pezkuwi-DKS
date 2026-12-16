@@ -806,21 +806,42 @@ impl StakingSessionManager {
 	/// not run twice as often and the bonding period, counted in eras, keeps its length. If
 	/// People falls silent the clock takes over again at the payout cap, so staking never
 	/// stops on another chain's account. Before the first committee arrives it is the clock as
-	/// before. Once a committee is held this decides `ForceEra` at every session end with no
-	/// era pending, so it overrides a forcing set by governance.
+	/// before.
+	///
+	/// Two limits. An era is never cut shorter than half of `SessionsPerEra`, so committees
+	/// arriving faster than designed cannot shrink the bonding period in real time. And a
+	/// forcing this did not set -- governance stopping eras, or forcing them always -- is left
+	/// alone: `CommitteeHoldsTheClock` records which `ForceNone` is ours.
 	fn plan_eras_on_the_committee(end_index: u32, era_pending: bool) {
 		use pezpallet_staking_async::{ForceEra, Forcing};
 		if era_pending || !Komite::has_snapshot() {
 			return;
 		}
-		let forcing = if Komite::committee_changed_since_last_election() {
+		match ForceEra::<Runtime>::get() {
+			Forcing::ForceAlways => return,
+			Forcing::ForceNone if !CommitteeHoldsTheClock::get() => return,
+			_ => {},
+		}
+		let forcing = if Komite::committee_changed_since_last_election()
+			&& Self::active_era_sessions(end_index) >= SessionsPerEra::get() / 2
+		{
 			Forcing::ForceNew
 		} else if Self::era_reached_payout_cap(end_index) {
 			Forcing::NotForcing
 		} else {
 			Forcing::ForceNone
 		};
+		CommitteeHoldsTheClock::put(forcing == Forcing::ForceNone);
 		ForceEra::<Runtime>::put(forcing);
+	}
+
+	/// Sessions the active era will have run once the session after `end_index` starts.
+	fn active_era_sessions(end_index: u32) -> u32 {
+		let started = pezpallet_staking_async::BondedEras::<Runtime>::get()
+			.last()
+			.map(|(_, session)| *session)
+			.unwrap_or(0);
+		(end_index + 1).saturating_sub(started)
 	}
 
 	/// The active era, if a new one started at the session after `end_index`, would have run
@@ -829,13 +850,15 @@ impl StakingSessionManager {
 	/// than an election, so this is the path every era takes there and the wait for delivery
 	/// is exercised only by the unit test.
 	fn era_reached_payout_cap(end_index: u32) -> bool {
-		let started = pezpallet_staking_async::BondedEras::<Runtime>::get()
-			.last()
-			.map(|(_, session)| *session)
-			.unwrap_or(0);
-		(end_index + 1).saturating_sub(started) >= SessionsPerEra::get()
+		Self::active_era_sessions(end_index) >= SessionsPerEra::get()
 	}
 }
+
+/// Whether the `ForceNone` in staking's `ForceEra` was set by `plan_eras_on_the_committee`
+/// holding the clock between committees, rather than by governance stopping eras.
+#[pezframe_support::storage_alias]
+pub type CommitteeHoldsTheClock =
+	StorageValue<StakingSessionManager, bool, pezframe_support::storage::types::ValueQuery>;
 
 #[derive(Encode, Decode)]
 // Call indices taken from zagros-next runtime.

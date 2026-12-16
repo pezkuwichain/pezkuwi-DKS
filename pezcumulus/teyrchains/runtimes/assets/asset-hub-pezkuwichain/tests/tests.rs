@@ -3061,8 +3061,13 @@ mod eras_follow_the_committee {
 		CurrentEra::<Runtime>::put(0);
 		BondedEras::<Runtime>::put(pezframe_support::BoundedVec::truncate_from(vec![(0, 0)]));
 		seat(1);
-		StakingSessionManager::end_session(0);
-		assert_eq!(CurrentEra::<Runtime>::get(), Some(1), "a new committee did not plan an era");
+		// Not before half an era has run, then at once.
+		let mut session = 0;
+		while CurrentEra::<Runtime>::get() == Some(0) && session < SessionsPerEra::get() {
+			StakingSessionManager::end_session(session);
+			session += 1;
+		}
+		assert_eq!(session, SessionsPerEra::get() / 2, "the new committee did not plan an era");
 		ActiveEra::<Runtime>::put(ActiveEraInfo { index: 1, start: Some(0) });
 		BondedEras::<Runtime>::put(pezframe_support::BoundedVec::truncate_from(vec![
 			(0, 0),
@@ -3092,6 +3097,22 @@ mod eras_follow_the_committee {
 				Some(2),
 				"the new committee waited for the clock"
 			);
+		});
+	}
+
+	#[test]
+	fn governance_stopping_eras_is_not_overridden() {
+		ExtBuilder::<Runtime>::default().build().execute_with(|| {
+			era_one_active();
+			pezpallet_staking_async::ForceEra::<Runtime>::put(
+				pezpallet_staking_async::Forcing::ForceNone,
+			);
+			asset_hub_pezkuwichain_runtime::staking::CommitteeHoldsTheClock::put(false);
+			seat(2);
+			for session in 1..3 * SessionsPerEra::get() {
+				StakingSessionManager::end_session(session);
+			}
+			assert_eq!(CurrentEra::<Runtime>::get(), Some(1), "a committee overrode governance");
 		});
 	}
 
