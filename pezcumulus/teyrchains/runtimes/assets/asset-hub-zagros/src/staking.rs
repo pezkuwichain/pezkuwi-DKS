@@ -849,7 +849,7 @@ impl StakingSessionManager {
 /// fallback for a silent People, so it plans one session before the cap: late enough not to
 /// race a committee that is due, early enough that the era is not paid past the cap.
 pub struct CommitteePlanningOffset;
-impl Get<SessionIndex> for CommitteePlanningOffset {
+impl pezframe_support::traits::Get<SessionIndex> for CommitteePlanningOffset {
 	fn get() -> SessionIndex {
 		if Komite::has_snapshot() {
 			1
@@ -858,7 +858,7 @@ impl Get<SessionIndex> for CommitteePlanningOffset {
 				Runtime,
 				RelaySessionDuration,
 				ConstU32<5>,
-			> as Get<SessionIndex>>::get()
+			> as pezframe_support::traits::Get<SessionIndex>>::get()
 		}
 	}
 }

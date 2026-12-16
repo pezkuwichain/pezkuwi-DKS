@@ -1760,7 +1760,7 @@ fn the_pool_is_closed_while_the_seed_is_revealed() {
 		);
 
 		// The era turns, and the pool opens again for the next round's commit half.
-		run_to_block(pezpallet_tnpos::EraStart::<Test>::get() + EraLength::get());
+		run_to_block(EraStart::<Test>::get() + EraLength::get());
 		assert_ok!(Tnpos::leave(RuntimeOrigin::signed(ALICE)));
 	});
 }
