@@ -799,7 +799,10 @@ report from another chain left them out, or while they are still serving out the
 The draw is seeded by commit–reveal across the era: commitments in the first half, reveals in
 the second, each era's seed derived from the previous one and the revealed preimage. No
 single participant chooses the seed, and the seed for an era does not exist until that era
-is underway.
+is underway. Who can be drawn is fixed before the seed can be seen: from the close of the
+commit half until the era turns, nobody may join the pool, leave it, switch stratum or
+withdraw keys — otherwise a member holding several places could keep or drop them after the
+reveals until the draw landed on theirs.
 
 ### 7.3 The floors that refuse to seat a weak committee
 
@@ -959,7 +962,10 @@ unminted: the nominators' half of a validator that has none, the share of work d
 the committee did not seat, and all of an era in which no work was recorded. A reward that is
 owed but never claimed within the chain's history depth is not minted. A validator cannot
 start validating on the Asset Hub with less than ten thousand HEZ bonded, and a member without
-a stake there has no exposure, so its part goes to the treasury too.
+a stake there has no exposure, so its part goes to the treasury too. The Asset Hub plans an era
+when the People chain seats a committee, so a seated member is exposed — paid, and slashable —
+from its first era rather than from whenever the Asset Hub's own clock came round; the clock
+resumes only if no committee arrives for a full era.
 
 **What a fixed base means for a holder.** Because the rate applies to the fixed two hundred
 million rather than to circulating supply, emission does not compound: the same number of HEZ
