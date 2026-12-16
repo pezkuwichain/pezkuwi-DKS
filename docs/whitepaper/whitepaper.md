@@ -12,8 +12,9 @@ softening — what was built, what was decided, and the one thing this design de
 does not do.*
 
 *A closed simulation of this design ran with an invited group of testers from the third
-quarter of 2025 to the second quarter of 2026. It was private, it was not this chain, and it
-was retired once the design was settled. Nothing in this document rests on it.*
+quarter of 2025 onward. It is private, it is not this chain, and it is shut down on the day
+this chain reaches genesis; until then it serves only the testers who use it. The public
+testnet is Zagros. Nothing in this document rests on the closed simulation.*
 
 ---
 
@@ -94,7 +95,8 @@ neither is the chain that produces blocks.
 | **Bridge Hub** | 1002 | Bridges to other consensus systems, including Ethereum |
 | **Coretime** | 1005 | Blockspace allocation |
 
-**Five chains are specified; two of them run from the first block.** The relay schedules
+**Five chains are specified; three of them run from the first block — the relay and two
+teyrchains.** The relay schedules
 exactly two cores at genesis, one for the Asset Hub and one for People — the two chains a
 state cannot run without. Bridge Hub and Coretime are written and will be seated when there
 is traffic for them to carry; every figure in this document about those two describes a
@@ -106,7 +108,8 @@ the escrow on the receiving side covers, so a chain can never mint back more tha
 that mechanism: **wHEZ** (asset 2) is HEZ wrapped one-for-one so that it can be traded by
 pallets that handle assets rather than the native balance, and **wUSDT** (asset 1000) is the
 custodial bridge's representation of USDT. Neither is a second HEZ, and neither is minted by
-a teleport.
+a teleport. wHEZ is owned by the wrapper's keyless account, so no key holds its issuer or admin
+role and none can mint it without HEZ behind it.
 
 ### 2.1 The one door into the relay's root
 
@@ -217,12 +220,14 @@ Five tracks exist, each dispatching a different authority:
 | `qeyd_rules` | **90 days** | 7 days | The rules governing the register itself |
 
 **Voting costs nothing.** Answering a referendum, casting a ballot and endorsing a candidacy
-are free the first time each citizen does them — the fee is skipped in the runtime rather than
-refunded — because a franchise that costs money is not one this document can claim. A repeat is
-paid for, which is what stops a free call being a free call twice.
+are free exactly when the chain will accept them — the fee is skipped in the runtime rather than
+refunded — because a franchise that costs money is not one this document can claim. The same
+check decides both the exemption and the call, so a repeat, an ineligible voter or a closed poll
+pays, which is what stops a free call being a free way to fill a block.
 
 The last one is the notable entry. The parameters that decide who may vouch for a new
-citizen, how many people one citizen may vouch for, and what suspends that right, are held
+citizen, how much a vouch is worth to the voucher's standing, and what suspends the right to
+vouch, are held
 in a parameter store whose only administrator is a referendum on the ninety-day track. Not
 root. Not the court. Not the president. Changing the rules of admission takes three months
 of deliberation by the people already admitted, and there is no faster path.
@@ -260,31 +265,48 @@ Citizenship is a non-transferable NFT in collection zero. Holding it is what mak
 a *welatî*, and every office, every vote, and every trust score is downstream of it.
 
 Admission has three steps and no gatekeeper — nobody sits between an applicant and the
-register whose approval must be sought, and no office can admit at will:
+register whose approval must be sought:
 
 1. **Apply.** The applicant reserves a one-HEZ deposit and registers an identity hash. The
    hash is globally unique and is claimed at application time, so two applications cannot
    describe the same person.
-2. **Vouch.** An existing citizen approves the referral. A citizen begins with five vouching
-   places and earns one more for every three that settle, to a ceiling of fifty. Vouching is
-   not free of consequence: a voucher whose referrals are revoked three or more times, and
-   whose revoked share passes twenty percent, is suspended.
+2. **Vouch.** An existing citizen, past a short waiting period of their own, approves the
+   referral. There is no quota: a citizen may vouch for everyone they know, and the referral
+   score stops rising at fifty, so mass vouching buys no extra standing. Vouching is not free
+   of consequence: a voucher whose referrals are revoked three or more times, and whose revoked
+   share reaches twenty percent, is suspended until the court restores what it revoked.
 3. **Confirm.** The applicant confirms, the NFT is minted, and the roll increases by one.
 
-Two hands do touch the register, and both are named rather than implied. If nobody vouches
+Three hands do touch the register, and all three are named rather than implied. If nobody vouches
 within ninety days, the **founding account** may admit the applicant and becomes their
 referrer of record — the fallback exists so that having no connections is not a permanent
 bar, and admissions made this way are stored apart from ordinary vouches, so standing in for
 somebody is never counted as having chosen them. And the **court**, as the register
-authority, can revoke a citizenship or a vouch after the fact. Neither is an administrator
-of admission: one cannot refuse, the other cannot admit.
+authority, can revoke a citizenship or a vouch after the fact. The **Prime Minister** may
+confer honorary citizenship, without a vouch, on an account the register has no record of; it
+cannot be used on an account the court has revoked or one whose application is in progress, so
+it can neither undo the court nor overtake an applicant. None of the three administers
+admission: the founding account cannot refuse, the court cannot admit, and the Prime Minister
+admits only those the register has never judged.
+
+**An application nobody finishes expires.** Four fallback periods after it was made — 360
+days at launch — anyone may remove an application still waiting for a vouch or for the
+applicant's own confirmation. The deposit goes back to the applicant, the identity hash is
+freed, and they may apply again the next day; nothing is decided about them. A vouched
+application also stays ninety days past the vouch, so a late vouch is never expired before the
+applicant can confirm. It exists because
+the trust sweep walks every record in the register each period, citizen or not, and at forty
+million an abandoned application is a cost paid for ever. It does not stop somebody filling the
+register with applications — they can reapply — and it is not meant to: the one-HEZ deposit,
+locked for as long as each application lives, is what prices that. A revoked citizenship is not
+an application and does not expire, because the court's restoration needs it.
 
 **What the identity hash does and does not prove.** Uniqueness of the hash stops the same
 document being registered twice. It does not stop one person registering twice with two
 documents, and this system claims no proof of personhood. The defence against a manufactured
 population is the vouching chain and its cost: a fabricated citizen needs an existing citizen
-to stand for them, vouching places are finite, and a voucher whose referrals are revoked
-loses the right to vouch at all. That is accountability rather than impossibility, and it is
+to stand for them, every vouch is traceable to whoever signed it, and a voucher whose
+referrals are revoked loses the right to vouch at all. That is accountability rather than impossibility, and it is
 priced accordingly — a hostile register-stuffer must either buy citizens who have something
 to lose or burn their own standing at three revocations. We state the bound rather than
 overclaim the mechanism: the register is as honest as the citizens who fill it, which is a
@@ -316,9 +338,10 @@ a community badge, and the code refuses it.
 One earned title has a second, narrower door. *Rewsenbîr* (scholar) is earned through five
 completed courses and published points, and that path needs graduated teachers to ratify
 courses — which a new state does not have. Until it does, a Rewsenbîr may also be appointed:
-the Minister of Education nominates, the President approves, the President may not approve a
-name he nominated himself, and no more than a hundred are ever appointed this way over the
-life of the chain. The appointed title carries the same standing as the earned one.
+the Minister of Education nominates, the President approves, the Parliament confirms, and no
+more than a hundred are ever appointed this way over the life of the chain. A name the
+President nominates himself goes straight to the Parliament, so his own signature is never
+the second one. The appointed title carries the same standing as the earned one.
 
 ### 5.1 Serok — the President
 
@@ -330,8 +353,8 @@ young roll, each endorser needing standing that comes mostly from education nobo
 earned yet; the first election would have been winnable only from inside whatever circle could
 hand out the rest. The threshold now scales with the register up to the figure named here and
 never past it, with a floor so that a candidacy in a small country still costs somebody else's
-reputation. Nobody may serve more than two
-consecutive terms.
+reputation. Each endorser counts once, and a candidate may not endorse themselves. Nobody may
+serve more than two consecutive terms.
 
 The election requires fifty percent turnout — waived only after one failed attempt, so that
 a boycott delays rather than vetoes. A candidate wins outright with more than half the valid
@@ -358,6 +381,14 @@ the founding period only. Either way the seats carry no term: the founding house
 citizens, and the first real election opens that day on its own. A deadline would have forced
 that election on a register of a few thousand, two hundred and one representatives chosen by
 almost nobody.
+
+**A member may have ten proposals open at once.** Opening a proposal is free for whoever may
+open one, so free and unbounded would let one member write permanent records for as long as
+they cared to sign. A proposal counts until it is finalized, which anyone may do once it has
+passed or its vote has closed. Once finalized, anyone may clear its votes and then the proposal
+itself, in bounded calls; the outcome stays in the chain's events and, for a budget, in the
+approved figure. A proposal a presale release still depends on is kept until the release is paid
+or cancelled.
 
 ### 5.3 Serokê Meclisê — the Speaker
 
@@ -387,7 +418,7 @@ by-election and the acting presidency above then follow on their own.
 
 ### 5.4 Dîwan — the Constitutional Court
 
-Eleven seats, nine years — the longest term in the system, and longer than any body that
+Eleven seats, seventeen years — the longest term in the system, and longer than any body that
 appoints to it.
 
 **Six are elected by the Parliament and five are appointed by the President.** Neither can
@@ -406,11 +437,11 @@ names the competence a seat needs rather than putting it beyond the President's 
 **The founding court is interim on the house's side only.** Genesis may seat both halves. The
 elected half it seats sits until the first elected house holds the court's election, which opens
 on its own as soon as such a house sits; that election replaces the whole half, as every court
-election does. The President's half is seated as any appointed seat is, qualification and nine
-years included.
+election does. The President's half is seated as any appointed seat is, qualification and
+seventeen years included.
 
 **There is no call to dismiss a member of the court.** The absence is the point: a court
-that can be removed by the powers it rules on is not a court, and nine years is longer than
+that can be removed by the powers it rules on is not a court, and seventeen years is longer than
 any body that appoints to it precisely so that no single alignment outlives it.
 
 **The seats are not staggered, and that is a choice rather than an omission.** A staggered
@@ -420,8 +451,8 @@ in front of the body that will next fill them. This court is meant to be eleven 
 nation already follows, seated once, irremovable, owing nothing to whoever seated them; a
 rolling appointment would let the calendar back in exactly what the missing dismissal call
 keeps out. The capture worry is answered by arithmetic instead: taking all eleven needs the
-house *and* the presidency in one moment, and both run for four years against the court's nine
-— so the alignment that seated it faces the electorate twice before a single seat turns over.
+house *and* the presidency in one moment, and both run for four years against the court's
+seventeen — so the alignment that seated it faces the electorate four times before a single seat turns over.
 
 **Dismissal and vacancy are different questions, and only the first is closed.** Death, a lost
 key, and permanent silence are not misconduct, but they subtract from the same two-thirds a
@@ -472,18 +503,89 @@ collector, ambassador and teacher. Any minister or the President may nominate; n
 nominate themselves; every nomination needs a trust score of at least 75 and lapses in seven
 days.
 
-**Five of the twenty-four cannot be seated by the President alone** — judge, treasurer,
-cyber-security specialist, inspector, and ambassador require parliamentary confirmation. And
-the list of which five is itself amendable **only by the Parliament**. The executive cannot
+**None of the twenty-four can be seated by the President alone.** Twenty-two of them add to
+their holder's trust score — every one but the treasurer and the ambassador, which are offices
+and count for nothing — and standing divides every reward, while a notary's attestation is
+what the register relies on. One person filling an ally's share is what the rule exists to
+stop, so for those twenty-two it is fixed: the President says yes, either to a minister's name
+or by nominating himself, and the Parliament confirms. The Parliament cannot waive it, office
+by office or otherwise. The treasurer and the ambassador need the Parliament's confirmation at
+founding, and for them the list is amendable **only by the Parliament**; the executive cannot
 shorten the list of offices it does not control.
 
+The register's own grant follows the same line. A professional tiki the President grants
+there is only a nomination until the Parliament confirms it; a council majority, which names
+nobody, cannot grant one at all. Only Root grants it directly — sudo while sudo lasts, then the
+referendum track, where every citizen counts once.
+
+**Removal follows the office, the way it does in a working state.** Four kinds:
+
+- **Of the President's confidence** — the ambassador, the spokesperson, and the prosecutor, on
+  the American model where prosecution is an executive power. The President removes them alone.
+- **Held during good behaviour** — the judge, the jurist, the notary whose attestation the
+  register relies on, the mediator, and the treasurer who creates money. No executive hand
+  reaches them: only the Dîwan removes them, and the treasurer's seat cannot be emptied by
+  appointing a successor, which would be a removal by another name.
+- **Oversight** — the inspector and the quality controller. The President may propose a
+  removal, with a reason; the Parliament decides.
+- **The career service** — every other post, from tax collector to teacher. The President
+  proposes a removal with a reason anyone can read, and the Dîwan reviews it before it takes
+  effect. In most states the agency dismisses and the official appeals afterwards; reviewing
+  first comes to the same thing without anyone wrongly out of office while an appeal waits.
+
+A proposal lapses if its author leaves the presidency, and dies with the holding it was aimed
+at, so it cannot be kept for a later appointment. Root still removes any of them.
+
 **An appointee leaves when a successor is appointed, and leaves retired.** A single-holder
-office — the Prime Minister, a named ministry, the treasurer, the ambassador — moves to the new
+office — the Prime Minister, a named ministry, the ambassador — moves to the new
 appointee, and the holder it is taken from is given **Xanenişîn**, the record of retirement. It
 grants nothing: no vote, no origin and no qualification reads it, and no admin can grant or
 strike it. It is not given on dismissal, which is not a retirement, nor when an election ends a
 seat, which is a term ending. It carries no trust standing until governance decides it should,
 because standing divides every reward and a figure there would be a pension.
+
+### 5.7 The `.kurd` names — an address no foreign court can rewrite
+
+A state's sites are what an attacker most wants to replace, and an ordinary domain answers to
+whoever runs its registry. The People chain keeps its own register, **Navnisan**. A `.kurd`
+name resolves to an account and to content: a site on IPFS. A wallet reads the name straight
+from chain storage, so opening `dks.kurd` does not depend on a DNS server that a court can
+order to lie. Every origin that can change the register is on the People chain; nothing in it
+is writable from another chain.
+
+**There are two kinds of name.**
+
+- **Leased** names are open to anyone. A lease runs for one to five years at a time, and a
+  renewal can reach at most ten years ahead. Yearly rent depends on length: 500 HEZ for three
+  letters, 100 for four, and 10 for five or more. The Parliament can change these prices. The
+  rent goes to the treasury and is never burnt. A buyer first commits to a name without
+  revealing it, then reveals it between one minute and one day later, so nobody watching the
+  chain can buy it out from under them. A lapsed lease has thirty days' grace, in which only
+  its last owner may renew it.
+- **Granted** names are given by the Parliament, free, and never expire. They cannot be sold
+  or transferred, and neither can any name beneath them. Six zone roots (`gov`, `edu`, `mil`,
+  `int`, `org`, `net`) and eighteen names under `gov.kurd` exist from genesis. Fifty-nine
+  top-level labels can be bought by nobody: the offices, so that nobody passes for the
+  President with `serok.kurd`; the nation and its four parts; ten cities, for their
+  municipalities; the state's own services; the names a phishing page would want; and the
+  founder's two. Only the Parliament can grant them.
+
+Every name may carry subnames, up to four levels deep. A subname dies with its parent.
+
+**An institution's name changes slowly.** Its own manager may propose a new account, content
+or owner, but the change waits one day before it takes effect, and the Parliament can cancel it
+in between. A news feed's daily anchor is the one exception: it can only move the same feed
+forward.
+
+**The court stops an abused name.** The Dîwan, by two thirds, suspends a bought name for up to
+thirty days at a time. To take it back for good, the court schedules a revocation, which waits
+seven days. A revoked label is then locked, so the same hands cannot buy it again; the
+Parliament may unlock it. Because the court can take days to sit, an emergency council of five
+people appointed by the President can suspend a name at once when three of them agree. Such a
+suspension ends by itself after three days and can be used only once on each registration. The
+court may lift it or replace it with its own at any time: the council buys time, the court
+decides. A suspended name resolves to nothing. Institutional names are outside all of this;
+they answer to the Parliament.
 
 ---
 
@@ -504,8 +606,8 @@ It is composed of four measured parts, each normalised against its own maximum a
 
 The weights sum to one hundred, and the runtime asserts it. Each part is divided by what is
 *attainable*, not by a number written beside it: the education maximum is every rewarded
-course taken at full value, and the referral maximum is the score a citizen reaches at the
-vouching ceiling the register's rules currently set. A weight that says twenty-five is
+course taken at full value, and the referral maximum is the score ceiling the register's rules
+currently set. A weight that says twenty-five is
 therefore twenty-five, and stays twenty-five if a ninety-day referendum moves the ceiling —
 a component cannot quietly stop being able to reach its own top.
 
@@ -524,6 +626,66 @@ modest threshold, patience buys more standing than wealth does.
 filters offices out before summing. Otherwise power would compound: an office would raise
 trust, trust would qualify for more offices, and the register would drift toward whoever
 already held it.
+
+**Where the stake figure comes from.** This chain reads a citizen's stake in one of two ways.
+The first, for stake on the Asset Hub, needs nobody's word: anyone may submit a proof that
+reaches the account's bond under a relay block this chain has kept, and the proof either hashes
+to that block or is refused. It is free when it changes what is recorded, so a fall in somebody
+else's stake is as cheap to report as a rise in one's own, and it overrides any figure a notary
+has filed. The second, which also covers direct staking on the relay chain, is a notary's
+report. A notary must first lock 50,000 HEZ as a bond, and a report waits an hour before it
+counts. In that hour any member of the council can freeze it, and the court or the council can
+then hand the bond to the treasury. Either way the twelve-month clock counts only up to
+fourteen days past the newest confirmation. If confirmations stop, the multiplier stops with
+them, rather than climbing on data nobody is checking any more.
+
+
+### 6.1 Perwerde — learning the state counts, and truth it does not own
+
+**The state does not manufacture ideology.** Beliefs, philosophies and political positions
+belong to citizens, to their communities and to civil society. The state's part is to referee
+among them and to provide the services everyone needs, not to take a side in what people think.
+Education is where a state is most tempted to forget this, because a single curriculum is the
+cheapest way to make every citizen alike, and a population that has memorised the same answers
+is easy to govern and incapable of finding new ones. Perwerde is built on the opposite
+principle: what is taught is a body of understanding that stays open to doubt, test and
+revision — what is true today is not promised to be true tomorrow — and the institution's task
+is to make learning possible and to record it honestly, not to certify that what was learned is
+the truth.
+
+**The mechanism follows from that.**
+
+- **Anyone may learn.** Any account may enrol in any course, citizen or not, and what a
+  non-citizen learns counts once they are a citizen. In a full class a citizen may take the seat
+  of a non-citizen who has no result yet, and nothing else ranks one learner above another.
+- **The chain holds no syllabus.** A course is a name, a description and a link to content kept
+  off chain. There is no call that edits, filters or approves what a course teaches.
+- **Teachers are graded by teachers, never by an office.** The teacher records pass or fail; no
+  result counts until five other teachers (Mamoste) ratify it, and a teacher can neither enrol in
+  nor ratify their own course. Neither the minister nor any other officeholder grades anybody.
+- **A course's worth is fixed when it opens**, at most 1,000 points, so no teacher can give one
+  student more than another for the same work. It runs at least three months and at most a
+  year, and results nobody will ratify expire and award nothing.
+- **Teaching is earned.** The Mamoste title comes from completed courses — 15,000 points over at
+  least five. To start the first examining boards the education minister may name at most a
+  hundred honorary teachers, and no more.
+- **Fraud goes to the court.** The minister can report a course; only the court can annul it, and
+  annulment takes back every point the course awarded and stays on its ratifiers' record.
+- **Learning is not rationed; its political weight is.** Fifty completed courses count toward
+  standing. Study beyond that is free and is still recorded, but it adds no weight.
+
+**What the state does decide, and why it is narrow.** Education is thirty of the hundred points
+of trust, and trust is candidacy for office, so somebody must decide which courses count toward
+standing — otherwise standing could simply be printed. That decision belongs to two elected
+authorities, each of which can act without the other: the council at a majority, and the
+President (and, during the founding period, root). Neither can keep a course out of the register
+by refusing it — the President is the counterweight to a council majority closing ranks, and the
+council to a President acting alone. It is a decision over what the register
+*counts*, never over what may be taught, learned or published: a course the state declines to
+count can be taught and followed anywhere; it carries no standing, and nothing more.
+
+The state does not decide what its citizens think. It provides, and protects, the conditions in
+which they can think for themselves.
 
 ---
 
@@ -619,6 +781,21 @@ nobody already inside. The score decides whether you
 are in the pool; a uniform random draw decides whether you sit. The wealthiest citizen and
 the barely-qualified citizen have the same chance in the same stratum.
 
+Two things stand in front of every gate. A candidacy needs a validator's bond on the Asset Hub
+— ten thousand HEZ, reported to the People chain each era and read again at every draw, so a
+member whose bond lapses stops being drawn — and relay session keys, which only a bonded
+candidate may register and which may change at most once an era. The Asset Hub caps its
+validator set at the size of one bond report, so every bonded account is named in it.
+
+The pool is bounded, because seating reads the whole of it in one block, and **each stratum
+holds an equal share of that bound**. Without the share, the strata cheapest to enter could
+fill the pool and leave the house and the court, two hundred and one and eleven people, with no
+room — and since their seats are never handed to anyone else, filling the pool would switch
+them off. A member who no longer stands keeps no claim on a place: anyone may remove them, at
+no charge, on an answer the chain holds itself — a stratum no longer drawn from, missing keys,
+or a gate that says no. Nobody can be removed because a notary's report is late, because a
+report from another chain left them out, or while they are still serving out the tenure period.
+
 The draw is seeded by commit–reveal across the era: commitments in the first half, reveals in
 the second, each era's seed derived from the previous one and the revealed preimage. No
 single participant chooses the seed, and the seed for an era does not exist until that era
@@ -653,7 +830,8 @@ being easier to disrupt.
 ### 7.5 Misconduct costs standing, and separately costs money
 
 TNPoS itself touches no funds. Its sanction is exclusion: unavailability bans a validator for
-twenty-four eras, equivocation for three hundred and sixty. A ban may only ever be extended,
+twenty-four eras, equivocation for three hundred and sixty. Withholding a committed seed reveal
+counts as unavailability, so the last revealer cannot steer the draw for free. A ban may only ever be extended,
 never shortened, and removal from the committee is immediate.
 
 Economic slashing is the Asset Hub's business, and **nothing is burned**. Slashed HEZ is
@@ -680,17 +858,23 @@ it secures the network, and it inflates.
 | Presale | 100,000,000 (50%) | Asset Hub | A keyless pot |
 | Treasury | 40,000,000 (20%) | Asset Hub | A keyless pot, less 1,000 → the validators' stashes |
 | Airdrop | 40,000,000 (20%) | Asset Hub | A keyless pot |
-| Founder | 20,000,000 (10%) | Relay | The founding account, liquid, less 1,000 → the root account and 3,000 → the founding office |
+| Founder | 20,000,000 (10%) | Relay | The founding account, liquid, less 1,200 → root's three signers, 3,000 → the founding office, 297,000 → the genesis validators' stakes, and existential-deposit seeds for the system accounts |
 
 Two of the four are minted lighter than their share, and every carve-out is a subtraction
 rather than an addition, so the four still sum to exactly 200,000,000. The validators' initial
 stashes come out of the treasury's share and are minted on the relay, because that is where the
 accounts that need them are.
 
-Two carve-outs come out of the founder's, and both exist so that a first action can pay its own
-transaction fee. The root account's thousand is one. The other is the founding office's, and it
-is three thousand because the office has to act on three chains: the People chain, where it
-writes the register; the Asset Hub, where the pots it spends from are held; and the relay.
+Several carve-outs come out of the founder's. Two exist so that a first action can pay its own
+transaction fee. Root's is one: twelve hundred, four hundred to each of its three signers,
+because root is a multisig and a multisig pays nothing itself — the signer who submits pays.
+The other is the founding office's, and it is three thousand because the office has to act on
+three chains: the People chain, where it writes the register; the Asset Hub, where the pots it
+spends from are held; and the relay. The third is the genesis validators' stake: 11,000 for
+each of the 27 genesis validators, 297,000 in all, minted on the Asset Hub where it is bonded —
+10,000 each bonded at the validator floor and 1,000 beside it for fees. The last are
+existential-deposit seeds for the accumulation accounts and the collators' pots, a fraction of
+one HEZ, without which every fee smaller than the deposit would be silently burned.
 
 That office is the holder of `Tiki::Serok`, and the state cannot be founded without it. The
 register is closed to messages from other chains, whatever origin carries them, so the relay's
@@ -720,6 +904,14 @@ somewhere else is not a matter of trust — it is a query anyone can run, agains
 published here. An undertaking that can be audited is a different thing from one that has to
 be believed.
 
+**Circulating supply** is counted as the HEZ that has left the keyless pots — presale releases
+once paid, airdrop payments, treasury spends — plus emission paid out since genesis. HEZ still
+in a pot, or in a presale release whose lock has not ended, is not circulating. At genesis that
+figure is zero. The founder's share is liquid and so is not hidden in that count either: it is
+reported on its own line, against the founding account's published address, so anyone who
+counts liquid HEZ the way an exchange aggregator does can add it, and anyone can check how much
+of it has moved.
+
 What the runtime does enforce is on the other side of the ledger — the founder's PEZ.
 
 The founder's **PEZ** is the share that waits, and there the rule is in code. It is minted
@@ -739,7 +931,8 @@ state.
 The relay mints the founder's twenty million, the validators' initial stashes, and a hundred
 and eighty million of **escrow** — the mirror of what the Asset Hub holds, so that a teleport
 moves a token rather than creating one. The Asset Hub mints the three pots and, mirroring the
-relay, twenty million and one thousand of escrow behind the relay's own share. The escrow is
+relay, 19,703,000 of escrow behind the relay's own share and the founding office's budget on
+People. The escrow is
 not supply: it is the same HEZ, held on one side and represented on the other, and each
 chain's turnout figure excludes its own so that governance is not distorted by its size.
 Adding the two chains' issuance figures together is therefore wrong by construction — half of
@@ -800,8 +993,8 @@ arriving over a cross-chain message — so even the relay's superuser cannot rea
 | Founder | 93,750,000 (1.875%) | A keyless pot until distribution activates, then the founding account |
 | Presale | 93,750,000 (1.875%) | Presale custody |
 
-The founder's PEZ is locked on the same schedule as the founder's HEZ and released to the
-same gate described in §8.3: none of it moves before the state has the citizens it exists to
+The founder's PEZ is locked — unlike the founder's HEZ, which is liquid (§8.1) — and released
+at the same gate as the citizens' distribution, described in §8.3: none of it moves before the state has the citizens it exists to
 pay. The symmetry is complete rather than convenient — if the roll never reaches the
 threshold, the founder's share stays locked as permanently as the citizens' does. That is the
 point of binding the two to one latch instead of two schedules: the people who built this
@@ -867,6 +1060,15 @@ proposes, this body decides, this fund pays.*
 | **Presale pot** | HEZ | **The Finance Minister** | **The Parliament**, by simple majority | Payout within 365 days, after the lock |
 | **Government pot** | PEZ | **The Finance Minister**, bounded by the approved budget | The Parliament, when it passed the budget | Immediate transfer |
 | **Incentive pot** | PEZ | No proposal — a citizen claims | The trust score, arithmetically | Immediate transfer |
+
+**The presale has no lock of its own; each release carries one.** A release is either paid as
+soon as Parliament agrees, or locked for a whole number of months, from one to a hundred and
+twenty, where a month is thirty days counted from the block the Finance Minister proposed it.
+The term is written into the proposal Parliament votes on, beside the beneficiary, the amount
+and the terms of the sale, so the lock is decided per sale and is public before the vote. During
+the lock the HEZ stays in the pot: the People chain does not send the payment until the term
+is over, so the buyer holds nothing that could be sold early. Once sent, the payment is
+claimable for 365 days; an unclaimed one is voided and the HEZ stays in the pot.
 
 ### 9.2 What the funds refuse
 
@@ -954,6 +1156,30 @@ most likely to be the reason.
 chain that stops finalising still produces blocks and a chain that stops producing does not
 finalise garbage. Equivocation and disputes are reported on-chain.
 
+**At the signature layer, an account can be post-quantum.** Besides the elliptic-curve
+signatures every chain of this family accepts, the chain accepts *duqat* ("twofold"): an
+sr25519 signature and an ML-DSA-87 signature (FIPS 204, its highest security category) over the
+same transaction, and it needs both. A quantum computer that breaks elliptic curves still has
+to forge the lattice signature; a flaw found in the lattice scheme, which is young, still leaves
+the elliptic curve standing. The account id is a hash of both public keys under a domain tag, so
+it cannot be confused with any other kind of account, and each half of the signature is bound to
+the scheme, so neither is valid on its own anywhere else. The price is size: a duqat signature
+travels with its key, 7,315 bytes against 64, so a block holds about 530 duqat transfers rather
+than several thousand. The lattice half is verified inside the runtime, in about a fifth of a
+millisecond, so no node had to upgrade for it. Its arithmetic is Cryspen's libcrux, whose ML-DSA
+is partly formally verified, and the code pins it to known answers from Quantus Network's
+implementation, which Neodyme and HashCloak audited: on every key and signature compared, the
+two agree byte for byte. What is not post-quantum is consensus:
+validator session keys, block production's VRF, GRANDPA finality and BEEFY are elliptic-curve,
+because no standard post-quantum replacement for them exists yet. They are rotated keys rather
+than stores of value, and they move when a replacement exists. The elliptic-curve account types
+stay, for bridges and hardware wallets — and so does the way out of them: every runtime is also
+built, on every commit, as an emergency runtime that accepts only duqat. It refuses every
+Ed25519, Sr25519 and ECDSA signature and every Ethereum-signed transaction on the Asset Hub, and
+changes nothing else. Its spec version is one above the normal build of the same commit, so on
+the day elliptic curves are shown broken it needs no new code: the running commit is built with
+the emergency switch and enacted as a runtime upgrade through the court's whitelist.
+
 **At the economic layer**, slashing removes stake, and the removed stake becomes treasury
 rather than vanishing.
 
@@ -977,9 +1203,17 @@ A design document that lists only what works is an advertisement. This section i
 half, and it is written to be complete rather than reassuring: anything here is something a
 reader could otherwise find in the code and conclude we had hidden.
 
-**Nothing is outstanding.** The previous edition of this section listed thirteen items — ten
-agreed and unbuilt, three undecided. All ten are built. All three are decided, and the two
-that turned out to rest on a misreading of the code are gone rather than answered. What
+**One item is open, and it is new: post-quantum accounts from the first block.** The chain
+accepts duqat signatures (§10); what remains is everything that has to produce them. The
+foundation's wallets — the Android and iOS apps, the browser extension and the JavaScript
+library — create only duqat accounts; genesis allocations and the addresses presale buyers give
+are duqat addresses; and the emergency runtime that refuses the elliptic-curve account types,
+which is written and compiled on every commit (§10), is rehearsed on Zagros before genesis.
+Genesis waits for all three.
+
+**Otherwise nothing is outstanding.** The previous edition of this section listed thirteen
+items — ten agreed and unbuilt, three undecided. All ten are built. All three are decided, and
+the two that turned out to rest on a misreading of the code are gone rather than answered. What
 follows is where each went, and the one thing this design deliberately does not do.
 
 **Closed since the last edition, and described where they belong.** Listed here so that a
@@ -1004,9 +1238,9 @@ extrinsic and the blocks keep it. A zero-knowledge membership proof would close 
 sits on the roadmap rather than in this list — it is a project, not a gap in what was built.
 
 **And one thing that is not a gap.** There is no proof of personhood, and that is a decision
-rather than an omission. A fabricated citizen needs a real one to stand for them, vouching
-places are finite, and a voucher whose referrals are revoked three times loses the right to
-vouch again. That makes a manufactured population expensive and traceable to whoever signed
+rather than an omission. A fabricated citizen needs a real one to stand for them, every vouch
+is traceable to its signer, and a voucher whose referrals are revoked three times, at a fifth
+or more of their vouches, loses the right to vouch until the court restores them. That makes a manufactured population expensive and traceable to whoever signed
 for it. It does not make one impossible, and nothing here says it does.
 
 ---
@@ -1056,6 +1290,10 @@ carries the full text of each licence it uses. Copyright is jointly attributed t
 Technologies (UK) Ltd. and the Dijital Kurdistan Tech Institute.
 
 PezkuwiChain is a public infrastructure project of the **Dijital Kurdistan Tech Institute**.
+Its software is developed by PEZ KIWI Company (KRG Reg. 40633) in cooperation with developers.
+Those who want to contribute paid development work can contact PEZ KIWI Company; those who want
+to contribute to a nation's open-source code for free can do so directly on GitHub
+(github.com/pezkuwichain).
 HEZ and PEZ are utility tokens of a functioning network. They are not securities, not shares,
 and not claims on the assets or revenue of any entity. Nothing in this document is an offer,
 a solicitation, or investment advice.
@@ -1077,6 +1315,7 @@ a solicitation, or investment advice.
 | **Wezîrê Darayiyê** | Minister of Finance |
 | **Xezinedar** | Treasurer |
 | **Xanenişîn** | Retired: the record given to an appointee whose office passed to a successor |
+| **Navnisan** | The `.kurd` name register on the People chain |
 | **perwerde** | Education |
 | **qeyd** | The register, and the rules governing it |
 | **teyrchain** | A system chain secured by the relay |
@@ -1095,6 +1334,7 @@ a solicitation, or investment advice.
 | **HEZ** | The native currency; 1 HEZ = 10¹² TYR |
 | **TYR** | The smallest unit of HEZ |
 | **PEZ** | The fixed-supply asset backing the citizens' reward pool and the state budget |
+| **duqat** | "Twofold": an account whose transactions carry an sr25519 and an ML-DSA-87 signature, both required; the post-quantum account |
 
 ---
 
@@ -1103,7 +1343,7 @@ a solicitation, or investment advice.
 | | |
 |---|---|
 | HEZ genesis supply | 200,000,000 |
-| Held on the Asset Hub / on the relay / on People | 180,000,000 / 19,999,000 / 1,000 — the validators' stashes are carved out of the treasury's share and minted on the relay; the root account's fee budget and the founding office's three come out of the founder's, and the two of those held off the relay are escrowed on it, so the four allocations still sum to exactly 200,000,000 |
+| Held on the Asset Hub / on the relay / on People | ≈180,297,000 / ≈19,702,000 / ≈1,000 — the validators' relay stashes are carved out of the treasury's share and minted on the relay; root's fee budget, the founding office's three budgets, the 27 genesis validators' stakes (297,000, on the Asset Hub) and the existential-deposit seeds come out of the founder's, and what of those is held off the relay is escrowed on it, so the four allocations still sum to exactly 200,000,000 (the genesis test asserts it to the planck; "≈" covers the sub-HEZ seeds) |
 | HEZ inflation, default / ceiling | 8% / 10% of a fixed 200M base |
 | PEZ supply | 5,000,000,000, fixed |
 | PEZ halving period | 48 monthly releases (~4 years) |
@@ -1112,7 +1352,7 @@ a solicitation, or investment advice.
 | Founder allocation | HEZ liquid at genesis, undertaken as launch capital for validator security; PEZ bound to the population gate in code |
 | Presidential term | 4 years, maximum 2 consecutive |
 | Parliamentary seats / term | 201 / 4 years (first term halved) |
-| Constitutional Court | 11 seats — 6 elected, 5 appointed — 9 years |
+| Constitutional Court | 11 seats — 6 elected, 5 appointed — 17 years |
 | Register-rules referendum | 90-day decision period |
 | Support denominator | The active roll, or 100,000, whichever is larger |
 | Dormancy — leaves the denominator after | 2 years with no participation; one vote returns |
@@ -1130,4 +1370,7 @@ a solicitation, or investment advice.
 | Geographic regions | 6 — Başûr, Bakur, Rojava, Rojhilat, diaspora, Caucasus |
 | Geographic mark — referrals to apply | 25 settled |
 | Airdrop — one payment / a month's payments | 1,000,000 HEZ / 3,000,000 HEZ before the Treasurer signs |
+| `.kurd` yearly rent — 3 / 4 / 5+ letters | 500 / 100 / 10 HEZ |
+| `.kurd` emergency suspension | 3 of 5 appointed by the President; 3 days, then the court |
 | Chains specified / running at genesis | 5 / 2 |
+| Duqat signature with its key / transfers per block | 7,315 bytes / ≈530 |

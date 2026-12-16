@@ -5,7 +5,7 @@ PEZ is an asset on the Asset Hub: five billion, fixed, its rewards pool released
 schedule. HEZ is the native token of the relay, the Asset Hub and People alike, and it
 inflates -- `MAX_INFLATION_RATE` caps it at ten per cent a year.
 
-`CLAUDE.md` used to state the rule without naming a token -- "the supply is fixed and halving"
+A project note once stated the rule without naming a token -- "the supply is fixed and halving"
 -- and that sentence travelled into eleven comments as the stated reason for not burning HEZ.
 The behaviour those comments guard is right; the reason written next to it was false, and a
 rule whose reason is false is a rule somebody later measures and discards.
@@ -40,14 +40,14 @@ PEZ_SUPPLY = (REPO / "pezcumulus/teyrchains/runtimes/assets/asset-hub-pezkuwicha
 HALVING = REPO / "pezcumulus/teyrchains/pezpallets/pez-treasury/src/lib.rs"
 
 # The claim, in the shapes it has actually been written in this tree.
-CLAIM = re.compile(r"supply is fixed|fixed and halving|fixed supply|arz(ı)? sabit", re.I)
+CLAIM = re.compile(r"supply is fixed|fixed and halving|fixed supply|arz(ı)? sabit", re.I)  # tr-ok
 
 # What makes a claim qualified: the token it is true of, named close enough to read together.
 NAMES_PEZ = re.compile(r"\bPEZ\b|PEZ_TOTAL_SUPPLY|PEZ_REWARDS_POOL")
 
 # Ours only. `bizinikiwi` is upstream and says "fixed supply" about assets in general,
 # which is not a claim about either of our tokens and is not ours to edit.
-SEARCH = ["CLAUDE.md", "docs", "pezkuwi", "pezcumulus", "pezbridges"]
+SEARCH = ["docs", "pezkuwi", "pezcumulus", "pezbridges"]
 SKIP = ("/target/", "/.git/")
 
 # How many lines around the claim may carry the token's name. A doc comment often names the
@@ -119,10 +119,10 @@ def main():
 
     if bad:
         print()
-        print("Sabit arz ve halving PEZ'in özelliği; HEZ enflasyonlu ve tavanı %10. Jetonu")
-        print("adlandırmayan bir cümle ikisini birbirine karıştırır -- bu satırlar tam olarak")
-        print("öyle doğdu ve on bir yere yayıldı. İddiayı ya PEZ'e bağla ya da HEZ için doğru")
-        print("gerekçeyi yaz: enflasyonlu bir jetonu yakmak, müsadereyi elinde tutanlara dağıtır.")
+        print("A fixed supply and halving belong to PEZ; HEZ inflates, capped at 10%. A sentence that")
+        print("does not name its token confuses the two -- these lines were born exactly that")
+        print("way and spread to eleven places. Either tie the claim to PEZ or write the right")
+        print("reason for HEZ: burning an inflating token hands the confiscation to its holders.")
         return 1
 
     print(f"no unqualified supply claim; {qualified} name the token they are true of")

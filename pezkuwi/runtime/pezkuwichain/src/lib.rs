@@ -47,9 +47,13 @@ use pezkuwi_primitives::{
 	CommittedCandidateReceiptV2 as CommittedCandidateReceipt, CoreIndex, CoreState, DisputeState,
 	ExecutorParams, GroupRotationInfo, Hash, Id as ParaId, InboundDownwardMessage,
 	InboundHrmpMessage, Moment, NodeFeatures, Nonce, OccupiedCoreAssumption,
-	PersistedValidationData, ScrapedOnChainVotes, SessionInfo, Signature, ValidationCode,
-	ValidationCodeHash, ValidatorId, ValidatorIndex, TEYRCHAIN_KEY_TYPE_ID,
+	PersistedValidationData, ScrapedOnChainVotes, SessionInfo, ValidationCode, ValidationCodeHash,
+	ValidatorId, ValidatorIndex, TEYRCHAIN_KEY_TYPE_ID,
 };
+// The signature this runtime accepts. The emergency build (`post-quantum-only`) refuses every
+// elliptic-curve signature and keeps only duqat; see `pezsp_runtime::PostQuantumOnly`.
+#[cfg(not(feature = "post-quantum-only"))]
+use pezkuwi_primitives::Signature;
 use pezkuwi_runtime_common::{
 	assigned_slots, auctions, claims, crowdloan, impl_runtime_weights, impls::ToAuthor,
 	paras_registrar, paras_sudo_wrapper, prod_or_fast, slots, traits::OnSwap, BlockHashCount,
@@ -80,6 +84,8 @@ use pezsp_consensus_beefy::{
 	mmr::{BeefyDataProvider, MmrLeafVersion},
 };
 use pezsp_genesis_builder::PresetId;
+#[cfg(feature = "post-quantum-only")]
+use pezsp_runtime::PostQuantumOnly as Signature;
 use scale_info::TypeInfo;
 
 use pezframe_support::{
@@ -160,7 +166,15 @@ pub mod fast_runtime_binary {
 	include!(concat!(env!("OUT_DIR"), "/fast_runtime_binary.rs"));
 }
 
+/// Spec version of the normal build. The emergency build (`post-quantum-only`) of the same
+/// commit is one higher, so that it can replace the normal build on a live chain: `set_code`
+/// takes only a higher spec version. A real emergency then needs no new commit, only a build.
+const SPEC_VERSION: u32 = 1_020_010;
+/// Transaction version, the same in both builds.
+const TRANSACTION_VERSION: u32 = 26;
+
 /// Runtime version (Pezkuwichain).
+#[cfg(not(feature = "post-quantum-only"))]
 #[pezsp_version::runtime_version]
 pub const VERSION: RuntimeVersion = RuntimeVersion {
 	spec_name: alloc::borrow::Cow::Borrowed("pezkuwichain"),
@@ -171,6 +185,28 @@ pub const VERSION: RuntimeVersion = RuntimeVersion {
 	apis: RUNTIME_API_VERSIONS,
 	transaction_version: 26,
 	system_version: 1,
+};
+
+/// Runtime version of the emergency post-quantum-only build.
+#[cfg(feature = "post-quantum-only")]
+#[pezsp_version::runtime_version]
+pub const VERSION: RuntimeVersion = RuntimeVersion {
+	spec_name: alloc::borrow::Cow::Borrowed("pezkuwichain"),
+	impl_name: alloc::borrow::Cow::Borrowed("pezkuwichain"),
+	authoring_version: 0,
+	spec_version: 1_020_011,
+	impl_version: 0,
+	apis: RUNTIME_API_VERSIONS,
+	transaction_version: 26,
+	system_version: 1,
+};
+
+// The version macro takes literals only, so the two blocks repeat the numbers; this keeps them
+// in step with the constants above.
+const _: () = {
+	let offset = if cfg!(feature = "post-quantum-only") { 1 } else { 0 };
+	assert!(VERSION.spec_version == SPEC_VERSION + offset);
+	assert!(VERSION.transaction_version == TRANSACTION_VERSION);
 };
 
 /// The BABE epoch configuration at genesis.
@@ -191,9 +227,37 @@ parameter_types! {
 	pub const SS58Prefix: u8 = 42;
 }
 
+/// The emergency build's call filter, for the two pallets that verify a signature themselves
+/// rather than through the runtime's signature type:
+/// - claims checks an Ethereum (ECDSA) signature, so `claim` and `claim_attest` are refused; Root's
+///   `mint_claim` and `move_claim` and the signed `attest` are unaffected;
+/// - crowdloan checks a verifier's `MultiSignature`, so a contribution is refused unless the
+///   verifier's signature is absent or duqat.
+#[cfg(feature = "post-quantum-only")]
+pub struct EmergencyCallFilter;
+#[cfg(feature = "post-quantum-only")]
+impl pezframe_support::traits::Contains<RuntimeCall> for EmergencyCallFilter {
+	fn contains(call: &RuntimeCall) -> bool {
+		use pezsp_runtime::MultiSignature;
+		match call {
+			RuntimeCall::Claims(claims::Call::claim { .. } | claims::Call::claim_attest { .. }) => {
+				false
+			},
+			RuntimeCall::Crowdloan(
+				crowdloan::Call::contribute { signature, .. }
+				| crowdloan::Call::contribute_all { signature, .. },
+			) => matches!(signature, None | Some(MultiSignature::Duqat(_))),
+			_ => true,
+		}
+	}
+}
+
 #[derive_impl(pezframe_system::config_preludes::RelayChainDefaultConfig)]
 impl pezframe_system::Config for Runtime {
+	#[cfg(not(feature = "post-quantum-only"))]
 	type BaseCallFilter = pezframe_support::traits::Everything;
+	#[cfg(feature = "post-quantum-only")]
+	type BaseCallFilter = EmergencyCallFilter;
 	type BlockWeights = BlockWeights;
 	type BlockLength = BlockLength;
 	type DbWeight = RocksDbWeight;

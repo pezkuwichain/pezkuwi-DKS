@@ -200,6 +200,15 @@ use xcm::latest::prelude::*;
 /// be cleared in a few hundred calls, small enough that one of them fits a block with room left.
 pub const MAX_CLEARED_PER_CALL: u32 = 1_000;
 
+/// The most proposals one member may have open at once.
+///
+/// Opening a proposal is free for whoever may open one, and every proposal stays in storage
+/// with up to a vote per member until somebody clears it. Free and unbounded meant one member
+/// could write as many permanent kilobyte records as they could sign. Ten is more than any
+/// member needs in flight -- a proposal closes within one election period whether or not it
+/// passes -- and two hundred and one members times ten is a bound the state can carry.
+pub const MAX_OPEN_PROPOSALS_PER_PROPOSER: u32 = 10;
+
 const ACTIVATE_DISTRIBUTION_CALL_INDEX: u8 = 0;
 
 /// `pezpallet-pez-treasury::spend_from_government_pot`, by call index.
@@ -822,7 +831,7 @@ pub mod pezpallet {
 		/// something else and permanent: a seat that cannot act at all. Death, a lost key and
 		/// an abandoned account are indistinguishable from outside and identical in effect --
 		/// they subtract from the same two thirds every court decision needs, and four of
-		/// eleven put that threshold out of reach for the remaining nine years.
+		/// eleven put that threshold out of reach for the remaining seventeen years.
 		///
 		/// Signing is the signal because reachability is what is being measured. The court
 		/// votes through a collective this pallet cannot observe per member, and a vote-based
@@ -1147,6 +1156,20 @@ pub mod pezpallet {
 		OptionQuery,
 	>;
 
+	/// How many proposals each member has open, against `MAX_OPEN_PROPOSALS_PER_PROPOSER`.
+	/// Counted up when a proposal opens and down when it is finalized.
+	#[pezpallet::storage]
+	pub type OpenProposalsOf<T: Config> =
+		StorageMap<_, Blake2_128Concat, T::AccountId, u32, ValueQuery>;
+
+	/// The presale release each proposal decides, keyed by the proposal.
+	///
+	/// A release reads its proposal's status when it is paid or cancelled, so the proposal's
+	/// record has to outlive the release. This is what `clear_proposal_records` asks before it
+	/// removes one; without it the only way to tell would be walking every release.
+	#[pezpallet::storage]
+	pub type PresaleOfVote<T: Config> = StorageMap<_, Blake2_128Concat, u32, u32, OptionQuery>;
+
 	/// Storage holding governance metrics
 	#[pezpallet::storage]
 	pub type GovernanceStats<T: Config> = StorageValue<_, GovernanceMetrics<T>, OptionQuery>;
@@ -1376,6 +1399,15 @@ pub mod pezpallet {
 			role: OfficialRole,
 		},
 
+		/// The President said yes to a name for an office that carries standing; it now waits
+		/// on the house.
+		AppointmentSentToParliament {
+			process_id: u32,
+			approver: T::AccountId,
+			nominee: T::AccountId,
+			role: OfficialRole,
+		},
+
 		/// Appointment approved
 		AppointmentApproved {
 			process_id: u32,
@@ -1558,6 +1590,10 @@ pub mod pezpallet {
 
 		/// Ballots, endorsements and candidacies of a finished election were discarded.
 		ElectionRecordsCleared { election_id: u32, removed: u32 },
+
+		/// Votes of a finished proposal were discarded; `complete` when the proposal's own
+		/// record went with them.
+		ProposalRecordsCleared { proposal_id: u32, removed: u32, complete: bool },
 	}
 
 	#[pezpallet::error]
@@ -1749,6 +1785,10 @@ pub mod pezpallet {
 		AppointedRewsenbirLimitReached,
 		/// The approver nominated this appointee; an appointment has two parties.
 		CannotApproveOwnNomination,
+		/// An office that carries standing always needs the house's confirmation.
+		ConfirmationCannotBeWaived,
+		/// The office is held during good behaviour; only the court empties it.
+		OfficeHeldDuringGoodBehaviour,
 		/// The founding period is over; a house now comes only from an election.
 		FoundingPeriodOver,
 		/// A ballot names more candidates than it may.
@@ -1761,6 +1801,12 @@ pub mod pezpallet {
 		CannotEndorseSelf,
 		/// An election's records can be discarded only once it has finished.
 		ElectionNotFinished,
+		/// This member already has `MAX_OPEN_PROPOSALS_PER_PROPOSER` proposals open.
+		TooManyOpenProposals,
+		/// A proposal's records can be discarded only once it has been finalized.
+		ProposalNotFinished,
+		/// A presale release still reads this proposal; it is paid or cancelled first.
+		ProposalHeldByPresale,
 	}
 
 	/// The founding bodies, seated in the first block.
@@ -2227,7 +2273,7 @@ pub mod pezpallet {
 				ElectionType::ConstitutionalCourt => {
 					// The elected half short of its seats. The appointed five are the President's
 					// to fill the moment one opens; the elected six have no such route, so without
-					// this a seat vacated for silence would stay empty for the rest of a nine-year
+					// this a seat vacated for silence would stay empty for the rest of a seventeen-year
 					// term -- and the vacancy rule in §5.4 would repair the court's ability to
 					// decide while quietly shrinking it for a decade.
 					//
@@ -2400,6 +2446,9 @@ pub mod pezpallet {
 			let status = proposal.status;
 			let (aye, nay, abstain) =
 				(proposal.aye_votes, proposal.nay_votes, proposal.abstain_votes);
+			OpenProposalsOf::<T>::mutate_exists(&proposal.proposer, |n| {
+				*n = n.and_then(|n| n.checked_sub(1)).filter(|n| *n > 0);
+			});
 			ActiveProposals::<T>::insert(proposal_id, proposal);
 
 			Self::deposit_event(Event::ProposalFinalized {
@@ -2735,7 +2784,7 @@ pub mod pezpallet {
 				CollectiveDecisionType::ParliamentSimpleMajority,
 				ProposalPriority::High,
 				None,
-			);
+			)?;
 
 			let id = NextPresaleId::<T>::mutate(|n| {
 				let id = *n;
@@ -2755,6 +2804,7 @@ pub mod pezpallet {
 					payable_from,
 				},
 			);
+			PresaleOfVote::<T>::insert(vote_id, id);
 			Self::deposit_event(Event::PresaleProposed { id, vote_id, beneficiary, amount });
 			Ok(())
 		}
@@ -2785,6 +2835,7 @@ pub mod pezpallet {
 			// release cannot be paid twice. Removing it afterwards would leave a window in
 			// which the money is gone and the record still says it is owed.
 			PresaleProposals::<T>::remove(id);
+			PresaleOfVote::<T>::remove(p.vote_id);
 			let sent_total = PresaleSentTotal::<T>::mutate(|r| {
 				*r = r.saturating_add(p.amount);
 				*r
@@ -2822,6 +2873,7 @@ pub mod pezpallet {
 				.unwrap_or(false);
 			ensure!(refused || who == p.proposer, Error::<T>::NotTheFinanceMinisterForPresale);
 			PresaleProposals::<T>::remove(id);
+			PresaleOfVote::<T>::remove(p.vote_id);
 			Self::deposit_event(Event::PresaleCancelled { id });
 			Ok(())
 		}
@@ -3479,6 +3531,54 @@ pub mod pezpallet {
 			Ok(())
 		}
 
+		/// Discard the votes of a finalized proposal, and then the proposal itself.
+		///
+		/// Permissionless and bounded, like `clear_election_records`: at most
+		/// `MAX_CLEARED_PER_CALL` votes per call, charged for what is asked. Once a proposal is
+		/// finalized its outcome is in the `ProposalFinalized` event and, for a budget, in
+		/// `ApprovedBudget`; nothing on chain reads its votes again. The proposal's own record
+		/// goes in the call that removes its last vote, so a proposal is never left without
+		/// the record its remaining votes belong to.
+		///
+		/// Refused while a presale release still reads the proposal: `execute_presale` and
+		/// `cancel_presale` decide by its status, so it stays until the release is settled.
+		#[pezpallet::call_index(76)]
+		#[pezpallet::weight(
+			Pezpallet::<T>::clearing_weight((*limit).min(MAX_CLEARED_PER_CALL))
+				.saturating_add(T::DbWeight::get().writes(1))
+		)]
+		pub fn clear_proposal_records(
+			origin: OriginFor<T>,
+			#[pezpallet::compact] proposal_id: u32,
+			limit: u32,
+		) -> DispatchResult {
+			ensure_signed(origin)?;
+			let proposal =
+				ActiveProposals::<T>::get(proposal_id).ok_or(Error::<T>::ProposalNotFound)?;
+			ensure!(proposal.status != ProposalStatus::Active, Error::<T>::ProposalNotFinished);
+			ensure!(
+				!PresaleOfVote::<T>::contains_key(proposal_id),
+				Error::<T>::ProposalHeldByPresale
+			);
+
+			let r = CollectiveVotes::<T>::clear_prefix(
+				proposal_id,
+				limit.min(MAX_CLEARED_PER_CALL),
+				None,
+			);
+			let complete = r.maybe_cursor.is_none();
+			if complete {
+				ActiveProposals::<T>::remove(proposal_id);
+			}
+
+			Self::deposit_event(Event::ProposalRecordsCleared {
+				proposal_id,
+				removed: r.unique,
+				complete,
+			});
+			Ok(())
+		}
+
 		/// Endorse a candidacy.
 		///
 		/// Signed by the endorser, which is the whole point of it. One endorsement per person
@@ -3525,7 +3625,7 @@ pub mod pezpallet {
 		/// Unlike the elected six, the appointee has to be qualified -- see
 		/// `qualifies_for_an_appointed_seat`. There is no matching dismissal call, and that is
 		/// the point: a court the President can empty is not a check on the President. A seat
-		/// ends when its nine years run out, when the Diwan itself removes the holder, or
+		/// ends when its seventeen years run out, when the Diwan itself removes the holder, or
 		/// when the holder stops being a citizen.
 		#[pezpallet::call_index(35)]
 		#[pezpallet::weight(<T as pezpallet::Config>::WeightInfo::appoint_diwan_member())]
@@ -4217,7 +4317,13 @@ pub mod pezpallet {
 
 			// A filled office is not refused. Nominating a successor is how an appointee is
 			// replaced: when the appointment completes, the office moves and the one it is
-			// taken from retires (`seat_appointed_official`).
+			// taken from retires (`seat_appointed_official`) -- except an office held during
+			// good behaviour, which only the court empties. A successor there would be a
+			// removal by another name.
+			ensure!(
+				!Self::held_during_good_behaviour(&Self::tiki_for_role(&role)),
+				Error::<T>::OfficeHeldDuringGoodBehaviour
+			);
 
 			// Check if this specific nominee already has a pending nomination for this role
 			ensure!(
@@ -4268,7 +4374,14 @@ pub mod pezpallet {
 				// draws between principal and inferior officers. `confirmation_is_required`
 				// asks the legislature's list first and the founding one only where the
 				// legislature has not spoken.
-				status: if Self::confirmation_is_required(&role) {
+				//
+				// An office that adds to its holder's standing needs both parties, the
+				// President and the house (Serok, 2026-10-21). When a minister names, the
+				// President has not yet said yes, so it goes to him first and he sends it on
+				// (`approve_appointment`); when he names it himself, that is his yes.
+				status: if !Self::confirmation_is_required(&role) {
+					AppointmentStatus::WaitingPresidentialApproval
+				} else if is_serok || !Self::counts_toward_standing(&role) {
 					AppointmentStatus::WaitingParliamentaryApproval
 				} else {
 					AppointmentStatus::WaitingPresidentialApproval
@@ -4327,8 +4440,27 @@ pub mod pezpallet {
 			let mut nomination = PendingNominations::<T>::get(process.position, &process.nominee)
 				.ok_or(Error::<T>::NominationNotFound)?;
 
-			// Update nomination
 			let current_block = pezframe_system::Pezpallet::<T>::block_number();
+
+			// An office that carries standing is the President's yes and then the house's.
+			// His yes sends it on; it seats nobody. Decided by the office, which the
+			// legislature cannot move, so an appointment in flight keeps the rule it began
+			// under.
+			if Self::counts_toward_standing(&process.position) {
+				nomination.approver = Some(approver.clone());
+				process.status = AppointmentStatus::WaitingParliamentaryApproval;
+				PendingNominations::<T>::insert(process.position, &process.nominee, nomination);
+				AppointmentProcesses::<T>::insert(process_id, process.clone());
+				Self::deposit_event(Event::AppointmentSentToParliament {
+					process_id,
+					approver,
+					nominee: process.nominee,
+					role: process.position,
+				});
+				return Ok(());
+			}
+
+			// Update nomination
 			nomination.approved = true;
 			nomination.approver = Some(approver.clone());
 			nomination.approved_at = Some(current_block);
@@ -4426,6 +4558,14 @@ pub mod pezpallet {
 		) -> DispatchResult {
 			T::ConfirmationOrigin::ensure_origin(origin)?;
 
+			// An office that carries standing always needs the house: the President alone
+			// filling an ally's share is the thing the requirement exists to stop, and a
+			// majority of the day should not be able to switch it off for one office.
+			ensure!(
+				required || !Self::counts_toward_standing(&role),
+				Error::<T>::ConfirmationCannotBeWaived
+			);
+
 			if required == role.requires_parliament_approval() {
 				// Back to the founding rule: drop the entry rather than store a copy of it, so
 				// the map keeps meaning "where the legislature departed from the constitution".
@@ -4472,7 +4612,7 @@ pub mod pezpallet {
 				decision_type,
 				priority,
 				budget_amount,
-			);
+			)?;
 			Ok(())
 		}
 
@@ -4883,7 +5023,7 @@ pub mod pezpallet {
 						let term_end = Self::begin_term(election_type);
 
 						// Only the elected half turns over. The President's five sit out
-						// their own nine years -- a court that emptied every time the house
+						// their own seventeen years -- a court that emptied every time the house
 						// voted would be a committee of the house, which is the one thing a
 						// constitutional court must not be.
 						let mut bench: BoundedVec<DiwanMember<T>, T::DiwanSize> =
@@ -5217,7 +5357,7 @@ pub mod pezpallet {
 		/// shortened term is what staggers the calendar: from then on the house is elected at
 		/// the midpoint of a presidency and every one after it, so no single vote hands one
 		/// side both the government and the legislature on the same day. It is the same
-		/// reasoning that gave the Diwan nine years against the President's four -- an
+		/// reasoning that gave the Diwan seventeen years against the President's four -- an
 		/// institution that arrives and leaves with a President has trouble checking one.
 		///
 		/// Derived from `TermLength` rather than configured separately: whatever the term
@@ -5353,7 +5493,8 @@ pub mod pezpallet {
 		/// and rewriting it to name a different account would falsify the record the ballot
 		/// exists to keep. Endorsements, backings and referendum votes stay where they were
 		/// cast. A candidacy in flight is not moved either -- it is re-made, and it costs one
-		/// call rather than a scan of every election ever held.
+		/// call rather than a scan of every election ever held. `OpenProposalsOf` stays too:
+		/// `finalize_proposal` counts down the proposer of record, which is the old account.
 		pub fn rebind_account(from: &T::AccountId, to: &T::AccountId) -> DispatchResult {
 			DiwanMembers::<T>::mutate(|bench| {
 				for member in bench.iter_mut() {
@@ -5814,6 +5955,13 @@ pub mod pezpallet {
 		/// without trace. A successor is now how an appointee leaves, and the trace is the
 		/// retirement and its event. An office with many holders gains one more.
 		fn seat_appointed_official(to: &T::AccountId, tiki: Tiki) -> DispatchResult {
+			// Checked again here for a nomination made while the office was empty and
+			// completed after someone else was seated in it.
+			ensure!(
+				!Self::held_during_good_behaviour(&tiki)
+					|| pezpallet_tiki::Pezpallet::<T>::current_holder(&tiki).as_ref() == Some(to),
+				Error::<T>::OfficeHeldDuringGoodBehaviour
+			);
 			if pezpallet_tiki::Pezpallet::<T>::is_unique_role(&tiki) {
 				Self::appoint_to_unique_office(to, tiki)
 			} else {
@@ -6175,7 +6323,13 @@ pub mod pezpallet {
 			decision_type: CollectiveDecisionType,
 			priority: ProposalPriority,
 			budget_amount: Option<u128>,
-		) -> u32 {
+		) -> Result<u32, DispatchError> {
+			OpenProposalsOf::<T>::try_mutate(&proposer, |n| -> DispatchResult {
+				ensure!(*n < MAX_OPEN_PROPOSALS_PER_PROPOSER, Error::<T>::TooManyOpenProposals);
+				*n = n.saturating_add(1);
+				Ok(())
+			})?;
+
 			let proposal_id = NextProposalId::<T>::get();
 			NextProposalId::<T>::put(proposal_id.saturating_add(1));
 
@@ -6212,7 +6366,7 @@ pub mod pezpallet {
 				voting_deadline: expires_at,
 			});
 
-			proposal_id
+			Ok(proposal_id)
 		}
 
 		fn get_voting_threshold(decision_type: &CollectiveDecisionType) -> u32 {
@@ -6309,7 +6463,22 @@ impl<T: Config> Pezpallet<T> {
 	///
 	/// The legislature's answer where it has given one, the founding rule otherwise.
 	pub fn confirmation_is_required(role: &OfficialRole) -> bool {
-		ConfirmationRequired::<T>::get(role).unwrap_or_else(|| role.requires_parliament_approval())
+		Self::counts_toward_standing(role)
+			|| ConfirmationRequired::<T>::get(role)
+				.unwrap_or_else(|| role.requires_parliament_approval())
+	}
+
+	/// A single-holder office that only the court removes, and somebody is in it.
+	pub fn held_during_good_behaviour(tiki: &Tiki) -> bool {
+		pezpallet_tiki::Pezpallet::<T>::is_unique_role(tiki)
+			&& pezpallet_tiki::Pezpallet::<T>::removal_of(tiki)
+				== pezpallet_tiki::Removal::ByTheCourt
+			&& pezpallet_tiki::Pezpallet::<T>::current_holder(tiki).is_some()
+	}
+
+	/// Whether the office adds to its holder's standing -- the tiki register's own answer.
+	pub fn counts_toward_standing(role: &OfficialRole) -> bool {
+		pezpallet_tiki::Pezpallet::<T>::counts_toward_standing(&Self::tiki_for_role(role))
 	}
 
 	/// Spend one place under `MaxAppointedRewsenbir`, at the moment the title is granted.

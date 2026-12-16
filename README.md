@@ -6,6 +6,15 @@
 
 **Sovereign blockchain infrastructure · maintained by Dijital Kurdistan Tech Institute**
 
+PezkuwiChain is a public infrastructure project of the Dijital Kurdistan Tech Institute. Its
+software is developed by PEZ KIWI Company (KRG Reg. 40633) in cooperation with developers. To
+contribute paid development work, contact PEZ KIWI Company; to contribute to a nation's
+open-source code for free, contribute directly here on GitHub.
+
+> **Status:** mainnet has not reached genesis yet. The public testnet is **Zagros**
+> (`wss://zagros-rpc.pezkuwichain.io`). The network answering at `rpc.pezkuwichain.io` is a
+> closed tester network that is shut down on the day mainnet reaches genesis.
+
 [![check](https://github.com/pezkuwichain/pezkuwi-DKS/actions/workflows/check.yml/badge.svg)](https://github.com/pezkuwichain/pezkuwi-DKS/actions/workflows/check.yml)
 [![OpenSSF Best Practices](https://www.bestpractices.dev/projects/15542/badge)](https://www.bestpractices.dev/projects/15542)
 [![license](https://img.shields.io/badge/license-Apache--2.0%20%7C%20GPL--3.0-blue.svg)](#license--attribution)
@@ -26,6 +35,21 @@ the Kurdish nation and for other stateless and distributed communities. This is 
 monorepo**: the framework, runtimes, and pallets all live here and build from source, with no
 dependency on any external package registry. That independence is deliberate — the chain must
 remain buildable and verifiable no matter what happens to any third-party platform.
+
+### Start here
+
+| If you want | Read |
+| --- | --- |
+| The whole design — citizenship, governance, economy, chains | [Whitepaper](./docs/whitepaper/whitepaper.md) |
+| The state's architecture in one page | [State architecture](#state-architecture), below |
+| What runs on which chain, and the two tokens | [Tokens and networks](./docs/TOKENS_AND_NETWORKS.md) |
+| Validator selection (TNPoS) | [TNPoS design](./docs/TNPOS_DESIGN.md) |
+| How to build and verify a runtime | [Building](#building) |
+| Where the code came from, and its licences | [License & Attribution](#license--attribution) · [NOTICE](./NOTICE) |
+
+**Status.** Zagros, the test network, is live with its relay and system chains. The network that
+runs today under the PezkuwiChain name is a test bed for testers. The production mainnet will
+launch from a validated Zagros, which is why the two runtimes are kept as twins.
 
 ---
 
@@ -253,8 +277,10 @@ transaction and means nothing. Rights do not divide by membership; local adminis
 
 PezkuwiChain's sovereign logic — with no upstream equivalent — lives in
 `pezcumulus/teyrchains/pezpallets/`: `tiki` (citizenship), `welati` (governance),
-`perwerde` (education), `pez-treasury`, `pez-rewards`, `trust`, `identity-kyc`,
-`presale`, `referral`, `staking-score`, `token-wrapper`, `messaging`.
+`perwerde` (education), `komite` (the validator committee, as the Asset Hub sees it),
+`navnisan` (the `.kurd` name register), `pez-treasury`, `pez-rewards`, `trust`,
+`identity-kyc`, `referral`, `staking-score`, `token-wrapper`, `messaging`,
+`collective-content`.
 
 ---
 

@@ -41,6 +41,16 @@ ignore = [
 	# so is proc-macro-error2: the vendored subxt macro reports errors through syn::Error,
 	# aquamarine gave way to simple-mermaid, and cmd_lib 2.0.1 dropped it upstream.
 	#
+	# chrono (RUSTSEC-2026-0543, 2026-11-23): declared by host-side crates only (pezsc-cli,
+	# -telemetry, -tracing, the benchmarking CLI, pez-generate-bags, txtesttool, usdt-bridge),
+	# and no runtime blob carries it. The advisory names no flaw and has no fixed release; the
+	# replacement it suggests (jiff or time) is a migration across those crates, not a patch.
+	# Drop this entry with that migration. humantime (RUSTSEC-2026-0542, same day, behind
+	# pezpallet-revive's std-only `humantime-serde`) is not declared by us, so cargo-deny's
+	# workspace scope does not report it; OSV does, and it sits in osv-baseline.json for the
+	# same reason.
+	"RUSTSEC-2026-0543",
+	#
 	# parity-wasm (RUSTSEC-2022-0061): nothing exempted. The executor's blob handling and PVF
 	# stack-height metering, sp-version's embedding and wasm-builder's check now use wasmparser
 	# and wasm-encoder; it and wasm-instrument are out of Cargo.lock.
@@ -67,6 +77,20 @@ ignore = [
 	# Nothing exempted. The note said "track for upstream git2 bump" -- we are a fork and did
 	# not have to wait: 0183 and 0184 are fixed in 0.21.0, which the workspace pins. One crate
 	# uses it, `revive/rpc`'s build script, and only to read the branch and commit id.
+
+	# ── curve25519-dalek ──────────────────────────────────────────────────────
+	# RUSTSEC-2026-0620 (2026-11-29): the AVX-512 backend can compute a wrong scalar multiple of
+	# an attacker-chosen point. In 4.1.3, the version every user of ours resolves (schnorrkel,
+	# ed25519-dalek, ed25519-zebra, x25519-dalek, mixnet, statement-store), that backend exists
+	# only when the crate is built by a nightly rustc: build.rs emits `cfg(nightly)` from the
+	# compiler channel, and both the `ifma` module and the runtime AVX-512 selection sit behind
+	# it. Nothing we ship is built that way: rust-toolchain.toml pins stable 1.96.0, the
+	# hermetic release builds use it, nightly appears in CI only for `cargo fmt`, and the
+	# runtimes are wasm32, where the backend is never compiled. The fix is 5.1.0, a major
+	# release none of those six crates accepts, and schnorrkel is the sr25519 every account
+	# signs with. Drop this entry when they move to 5.1, or the day a nightly toolchain is
+	# pinned, because on that day this reason stops being true.
+	"RUSTSEC-2026-0620",
 
 	# ── hickory DNS / libp2p ──────────────────────────────────────────────────
 	# Nothing exempted. RUSTSEC-2026-0119 (`hickory-proto` 0.24.4) was tolerated while the

@@ -102,8 +102,14 @@ use teyrchains_common::{
 	impls::DealWithFees,
 	message_queue::{NarrowOriginToSibling, ParaIdToSibling},
 	AccountId, AssetIdForTrustBackedAssets, AuraId, Balance, BlockNumber, CollectionId, Hash,
-	Header, ItemId, Nonce, Signature, AVERAGE_ON_INITIALIZE_RATIO, NORMAL_DISPATCH_RATIO,
+	Header, ItemId, Nonce, AVERAGE_ON_INITIALIZE_RATIO, NORMAL_DISPATCH_RATIO,
 };
+// The signature this runtime accepts. The emergency build (`post-quantum-only`) refuses every
+// elliptic-curve signature and keeps only duqat; see `pezsp_runtime::PostQuantumOnly`.
+#[cfg(feature = "post-quantum-only")]
+use pezsp_runtime::PostQuantumOnly as Signature;
+#[cfg(not(feature = "post-quantum-only"))]
+use teyrchains_common::Signature;
 use xcm_config::{
 	ForeignAssetsConvertedConcreteId, GovernanceLocation, LocationToAccountId,
 	PoolAssetsConvertedConcreteId, PoolAssetsPalletLocation, TokenLocation,
@@ -144,16 +150,46 @@ impl_opaque_keys! {
 	}
 }
 
+/// Spec version of the normal build. The emergency build (`post-quantum-only`) of the same
+/// commit is one higher, so that it can replace the normal build on a live chain: `set_code`
+/// takes only a higher spec version. A real emergency then needs no new commit, only a build.
+const SPEC_VERSION: u32 = 1_020_024;
+/// Transaction version, the same in both builds.
+const TRANSACTION_VERSION: u32 = 16;
+
+#[cfg(not(feature = "post-quantum-only"))]
 #[pezsp_version::runtime_version]
 pub const VERSION: RuntimeVersion = RuntimeVersion {
 	spec_name: alloc::borrow::Cow::Borrowed("asset-hub-zagros"),
 	impl_name: alloc::borrow::Cow::Borrowed("asset-hub-zagros"),
 	authoring_version: 1,
-	spec_version: 1_020_023,
+	spec_version: 1_020_024,
 	impl_version: 0,
 	apis: RUNTIME_API_VERSIONS,
 	transaction_version: 16,
 	system_version: 1,
+};
+
+/// Runtime version of the emergency post-quantum-only build.
+#[cfg(feature = "post-quantum-only")]
+#[pezsp_version::runtime_version]
+pub const VERSION: RuntimeVersion = RuntimeVersion {
+	spec_name: alloc::borrow::Cow::Borrowed("asset-hub-zagros"),
+	impl_name: alloc::borrow::Cow::Borrowed("asset-hub-zagros"),
+	authoring_version: 1,
+	spec_version: 1_020_025,
+	impl_version: 0,
+	apis: RUNTIME_API_VERSIONS,
+	transaction_version: 16,
+	system_version: 1,
+};
+
+// The version macro takes literals only, so the two blocks repeat the numbers; this keeps them
+// in step with the constants above.
+const _: () = {
+	let offset = if cfg!(feature = "post-quantum-only") { 1 } else { 0 };
+	assert!(VERSION.spec_version == SPEC_VERSION + offset);
+	assert!(VERSION.transaction_version == TRANSACTION_VERSION);
 };
 
 /// The version information used to identify this runtime when compiled natively.
@@ -1675,6 +1711,24 @@ impl EthExtra for EthExtraImpl {
 	type ExtensionV0 = TxExtension;
 	// No transaction extension version beyond 0 is accepted.
 	type ExtensionOtherVersions = pezsp_runtime::traits::InvalidVersion;
+
+	/// The emergency build refuses Ethereum-signed transactions outright: they are ECDSA, which
+	/// is exactly what that build exists to stop trusting.
+	#[cfg(feature = "post-quantum-only")]
+	fn try_into_checked_extrinsic(
+		_payload: &[u8],
+		_encoded_len: usize,
+	) -> Result<
+		generic::CheckedExtrinsic<
+			AccountId,
+			RuntimeCall,
+			TxExtension,
+			pezsp_runtime::traits::InvalidVersion,
+		>,
+		pezsp_runtime::transaction_validity::InvalidTransaction,
+	> {
+		Err(pezsp_runtime::transaction_validity::InvalidTransaction::BadProof)
+	}
 
 	fn get_eth_extension(nonce: u32, tip: Balance) -> Self::ExtensionV0 {
 		(
