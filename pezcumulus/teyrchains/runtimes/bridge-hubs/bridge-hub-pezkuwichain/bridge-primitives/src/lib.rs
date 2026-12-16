@@ -124,11 +124,11 @@ pezframe_support::parameter_types! {
 
 	/// Transaction fee that is paid at the Pezkuwichain BridgeHub for delivering single inbound message.
 	/// (initially was calculated by test `BridgeHubPezkuwichain::can_calculate_fee_for_standalone_message_delivery_transaction` + `33%`)
-	pub const BridgeHubPezkuwichainBaseDeliveryFeeInRocs: u128 = 297_685_840;
+	pub const BridgeHubPezkuwichainBaseDeliveryFeeInRocs: u128 = 298_545_686;
 
 	/// Transaction fee that is paid at the Pezkuwichain BridgeHub for delivering single outbound message confirmation.
 	/// (initially was calculated by test `BridgeHubPezkuwichain::can_calculate_fee_for_standalone_message_confirmation_transaction` + `33%`)
-	pub const BridgeHubPezkuwichainBaseConfirmationFeeInRocs: u128 = 56_782_099;
+	pub const BridgeHubPezkuwichainBaseConfirmationFeeInRocs: u128 = 57_400_277;
 }
 
 /// Wrapper over `BridgeHubPezkuwichain`'s `RuntimeCall` that can be used without a runtime.
