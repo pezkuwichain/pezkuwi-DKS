@@ -3034,3 +3034,77 @@ fn election_admin_and_manager_are_root_only() {
 		));
 	});
 }
+
+/// Eras follow People's committee. A new committee plans the next era at once; between
+/// committees the clock is held, so a member People seats is exposed from its first era rather
+/// than validating unexposed until this chain's own clock came round.
+mod eras_follow_the_committee {
+	use super::*;
+	use asset_hub_pezkuwichain_runtime::staking::{SessionsPerEra, StakingSessionManager};
+	use pezpallet_session::SessionManager;
+	use pezpallet_staking_async::{ActiveEra, ActiveEraInfo, BondedEras, CurrentEra};
+
+	fn seat(era: u32) {
+		let members =
+			pezframe_support::BoundedVec::try_from(vec![(AccountId::from([1u8; 32]), 7u128)])
+				.unwrap();
+		let people: RuntimeOrigin = pezpallet_xcm::Origin::Xcm(
+			testnet_teyrchains_constants::pezkuwichain::locations::PeopleLocation::get(),
+		)
+		.into();
+		assert_ok!(asset_hub_pezkuwichain_runtime::Komite::set_committee(people, era, members));
+	}
+
+	/// Era 1 is active, started at session 1 under committee 1.
+	fn era_one_active() {
+		ActiveEra::<Runtime>::put(ActiveEraInfo { index: 0, start: Some(0) });
+		CurrentEra::<Runtime>::put(0);
+		BondedEras::<Runtime>::put(pezframe_support::BoundedVec::truncate_from(vec![(0, 0)]));
+		seat(1);
+		StakingSessionManager::end_session(0);
+		assert_eq!(CurrentEra::<Runtime>::get(), Some(1), "a new committee did not plan an era");
+		ActiveEra::<Runtime>::put(ActiveEraInfo { index: 1, start: Some(0) });
+		BondedEras::<Runtime>::put(pezframe_support::BoundedVec::truncate_from(vec![
+			(0, 0),
+			(1, 1),
+		]));
+		asset_hub_pezkuwichain_runtime::Komite::note_era_activated();
+	}
+
+	#[test]
+	fn a_new_committee_plans_an_era_and_the_clock_waits_for_it() {
+		ExtBuilder::<Runtime>::default().build().execute_with(|| {
+			era_one_active();
+			// Past the clock's planning point, short of the payout cap: nothing is planned.
+			for session in 1..SessionsPerEra::get() {
+				StakingSessionManager::end_session(session);
+			}
+			assert_eq!(
+				CurrentEra::<Runtime>::get(),
+				Some(1),
+				"the clock planned between committees"
+			);
+
+			seat(2);
+			StakingSessionManager::end_session(SessionsPerEra::get());
+			assert_eq!(
+				CurrentEra::<Runtime>::get(),
+				Some(2),
+				"the new committee waited for the clock"
+			);
+		});
+	}
+
+	#[test]
+	fn the_clock_takes_over_when_people_falls_silent() {
+		ExtBuilder::<Runtime>::default().build().execute_with(|| {
+			era_one_active();
+			let mut session = 1;
+			while CurrentEra::<Runtime>::get() == Some(1) && session < 3 * SessionsPerEra::get() {
+				StakingSessionManager::end_session(session);
+				session += 1;
+			}
+			assert_eq!(CurrentEra::<Runtime>::get(), Some(2), "staking stopped without People");
+		});
+	}
+}

@@ -743,6 +743,8 @@ impl pezpallet_session::SessionManager<AccountId> for StakingSessionManager {
 			None
 		};
 
+		Self::plan_eras_on_the_committee(end_index, current_era > active_era_idx);
+
 		// Points come from the relay's reports (`RelayReportsAreWork`); this report only turns
 		// the clock. It used to give every validator here an equal 20, which counted nothing.
 		let report =
@@ -788,6 +790,37 @@ impl StakingSessionManager {
 		use pezframe_election_provider_support::ElectionProvider;
 		<<Runtime as pezpallet_staking_async::Config>::ElectionProvider as ElectionProvider>::status()
 			.is_err() && pezpallet_staking_async::NextElectionPage::<Runtime>::get().is_none()
+	}
+
+	/// Plan an era when People seats a new committee, rather than on this chain's own clock.
+	///
+	/// Exposures are built only for the committee an era's election was planned under. People
+	/// seats a committee every six hours on its own clock and the relay starts validating with
+	/// it within the hour, while this chain used to plan its eras five sessions after the last
+	/// began, whatever People had done. A member seated in between validated with no exposure
+	/// here: an offence was dropped for want of one, and the work it did was counted in an era
+	/// it could not be paid for -- about half of every term on average.
+	///
+	/// So a new committee forces the next era, which starts once its election is delivered,
+	/// about an hour after the relay switches. Between committees the clock is held, so eras do
+	/// not run twice as often and the bonding period, counted in eras, keeps its length. If
+	/// People falls silent the clock takes over again at the payout cap, so staking never
+	/// stops on another chain's account. Before the first committee arrives it is the clock as
+	/// before. Once a committee is held this decides `ForceEra` at every session end with no
+	/// era pending, so it overrides a forcing set by governance.
+	fn plan_eras_on_the_committee(end_index: u32, era_pending: bool) {
+		use pezpallet_staking_async::{ForceEra, Forcing};
+		if era_pending || !Komite::has_snapshot() {
+			return;
+		}
+		let forcing = if Komite::committee_changed_since_last_election() {
+			Forcing::ForceNew
+		} else if Self::era_reached_payout_cap(end_index) {
+			Forcing::NotForcing
+		} else {
+			Forcing::ForceNone
+		};
+		ForceEra::<Runtime>::put(forcing);
 	}
 
 	/// The active era, if a new one started at the session after `end_index`, would have run

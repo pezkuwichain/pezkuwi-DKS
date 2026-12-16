@@ -184,6 +184,15 @@ pub mod pezpallet {
 			}
 		}
 
+		/// People has seated a committee no election here has been planned under yet.
+		///
+		/// `false` while no committee is held at all.
+		pub fn committee_changed_since_last_election() -> bool {
+			let Some(held) = Committee::<T>::get() else { return false };
+			let last = PlannedCommittee::<T>::get().or_else(ActiveCommittee::<T>::get);
+			last.map_or(true, |s| held.era > s.era)
+		}
+
 		/// The committee to weigh the active era's work by: the one it was elected under, or --
 		/// before any era has been elected under one -- the latest.
 		pub fn weighing_snapshot() -> Option<Snapshot<T>> {
