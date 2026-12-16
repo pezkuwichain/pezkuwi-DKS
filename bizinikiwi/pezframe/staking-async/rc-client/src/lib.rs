@@ -124,7 +124,7 @@ pub mod weights;
 #[cfg(feature = "xcm-sender")]
 use alloc::vec;
 use alloc::vec::Vec;
-use codec::Decode;
+use codec::{Decode, DecodeAll};
 #[cfg(feature = "xcm-sender")]
 use core::fmt::Display;
 #[cfg(feature = "xcm-sender")]
@@ -1329,7 +1329,8 @@ pub mod pezpallet {
 			}
 
 			// Validate keys: decode as RelayChainSessionKeys to ensure correct format
-			let session_keys = T::RelayChainSessionKeys::decode(&mut &keys[..])
+			// `decode_all`: trailing bytes would be stored and forwarded though no key reads them.
+			let session_keys = T::RelayChainSessionKeys::decode_all(&mut &keys[..])
 				.map_err(|_| Error::<T>::InvalidKeys)?;
 
 			// Validate ownership proof

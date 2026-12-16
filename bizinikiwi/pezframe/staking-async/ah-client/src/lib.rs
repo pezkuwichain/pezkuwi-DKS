@@ -650,7 +650,7 @@ pub mod pezpallet {
 
 			// Decode the keys from bytes (AH already validated, this is just for type conversion)
 			let session_keys =
-				match <<T as Config>::SessionInterface as SessionInterface>::Keys::decode(
+				match <<<T as Config>::SessionInterface as SessionInterface>::Keys as codec::DecodeAll>::decode_all(
 					&mut &keys[..],
 				) {
 					Ok(keys) => keys,

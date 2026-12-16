@@ -697,7 +697,7 @@ pub mod pezpallet {
 
 			// Decoded as the relay's own key type, so a payload that would be rejected on
 			// arrival is rejected before it is recorded.
-			let decoded = <T::RelaySessionKeys as codec::Decode>::decode(&mut &keys[..])
+			let decoded = <T::RelaySessionKeys as codec::DecodeAll>::decode_all(&mut &keys[..])
 				.map_err(|_| Error::<T>::InvalidRelayKeys)?;
 			ensure!(
 				pezsp_runtime::traits::OpaqueKeys::ownership_proof_is_valid(
