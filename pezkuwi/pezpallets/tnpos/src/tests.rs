@@ -1704,7 +1704,13 @@ mod withheld_seeds {
 			fill_every_stratum(60);
 			let withheld = PoolMembers::<Test>::iter().nth(1).map(|(w, _)| w).unwrap();
 			SeedCommitments::<Test>::insert(1, withheld, [7u8; 32]);
-			assert_ok!(Tnpos::leave(RuntimeOrigin::signed(withheld)));
+			// The round is being revealed, so leaving now is refused outright...
+			assert_noop!(
+				Tnpos::leave(RuntimeOrigin::signed(withheld)),
+				Error::<Test>::PoolClosedForTheDraw
+			);
+			// ...and a member who left while it was still open is punished all the same.
+			assert_ok!(Tnpos::do_leave(withheld));
 			assert_ok!(Tnpos::force_new_era(RuntimeOrigin::root()));
 
 			Tnpos::on_idle(System::block_number(), Weight::MAX);

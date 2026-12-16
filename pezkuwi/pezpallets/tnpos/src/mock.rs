@@ -476,7 +476,9 @@ pub fn empty_stratum(s: StratumId) {
 	let members: Vec<AccountId> = pezpallet_tnpos::PoolMembers::<Test>::iter()
 		.filter_map(|(w, st)| (st == s).then_some(w))
 		.collect();
+	// Directly rather than through `leave`: fixtures seed the era first, and the pool is closed
+	// while a seed is being revealed. These tests are about a short stratum, not about leaving.
 	for w in members {
-		assert!(Tnpos::leave(RuntimeOrigin::signed(w)).is_ok());
+		assert!(Tnpos::do_leave(w).is_ok());
 	}
 }
