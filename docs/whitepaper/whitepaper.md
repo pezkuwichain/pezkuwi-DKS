@@ -600,7 +600,7 @@ It is composed of four measured parts, each normalised against its own maximum a
 | Part | Weight | Measures | Maximum |
 |---|---|---|---|
 | **Perwerde** (education) | 30 | Points from completed, certified courses | 50,000 |
-| **Referral** | 25 | Citizens vouched for, net of revocations | The score at the current vouching ceiling |
+| **Referral** | 25 | Citizens vouched for, net of revocations and of those who left | The score at the current vouching ceiling |
 | **Tiki** | 25 | Community and contribution badges held | 1,000 |
 | **Staking** | 20 | Size and duration of stake | 100 |
 
@@ -1161,9 +1161,13 @@ signatures every chain of this family accepts, the chain accepts *duqat* ("twofo
 sr25519 signature and an ML-DSA-87 signature (FIPS 204, its highest security category) over the
 same transaction, and it needs both. A quantum computer that breaks elliptic curves still has
 to forge the lattice signature; a flaw found in the lattice scheme, which is young, still leaves
-the elliptic curve standing. The account id is a hash of both public keys under a domain tag, so
-it cannot be confused with any other kind of account, and each half of the signature is bound to
-the scheme, so neither is valid on its own anywhere else. The price is size: a duqat signature
+the elliptic curve standing. The account id is a hash of both public keys under a domain tag.
+A hash alone is not enough: elliptic-curve signatures are checked against the account id read as
+a public key, and about half of all hashes read as one — an account a quantum computer could
+then spend from with a plain elliptic-curve signature. So the chain refuses a duqat account
+whose id reads as an elliptic-curve key, and the key generator retries until it does not, about
+twice on average. Each half of the signature is bound to the scheme, so neither is valid on its
+own anywhere else. The price is size: a duqat signature
 travels with its key, 7,315 bytes against 64, so a block holds about 530 duqat transfers rather
 than several thousand. The lattice half is verified inside the runtime, so no node had to
 upgrade for it, and that is the other price: on the reference machine a duqat signature takes
