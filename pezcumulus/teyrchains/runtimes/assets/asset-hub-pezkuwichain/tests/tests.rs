@@ -3080,8 +3080,8 @@ mod eras_follow_the_committee {
 	fn a_new_committee_plans_an_era_and_the_clock_waits_for_it() {
 		ExtBuilder::<Runtime>::default().build().execute_with(|| {
 			era_one_active();
-			// Past the clock's planning point, short of the payout cap: nothing is planned.
-			for session in 1..SessionsPerEra::get() {
+			// Past where the clock used to plan, short of the cap: nothing is planned.
+			for session in 1..SessionsPerEra::get() - 1 {
 				StakingSessionManager::end_session(session);
 			}
 			assert_eq!(
@@ -3089,9 +3089,14 @@ mod eras_follow_the_committee {
 				Some(1),
 				"the clock planned between committees"
 			);
-
+		});
+		ExtBuilder::<Runtime>::default().build().execute_with(|| {
+			era_one_active();
+			for session in 1..SessionsPerEra::get() / 2 {
+				StakingSessionManager::end_session(session);
+			}
 			seat(2);
-			StakingSessionManager::end_session(SessionsPerEra::get());
+			StakingSessionManager::end_session(SessionsPerEra::get() / 2);
 			assert_eq!(
 				CurrentEra::<Runtime>::get(),
 				Some(2),
@@ -3107,7 +3112,6 @@ mod eras_follow_the_committee {
 			pezpallet_staking_async::ForceEra::<Runtime>::put(
 				pezpallet_staking_async::Forcing::ForceNone,
 			);
-			asset_hub_pezkuwichain_runtime::staking::CommitteeHoldsTheClock::put(false);
 			seat(2);
 			for session in 1..3 * SessionsPerEra::get() {
 				StakingSessionManager::end_session(session);

@@ -542,8 +542,7 @@ impl pezpallet_staking_async::Config for Runtime {
 	type HistoryDepth = pezframe_support::traits::ConstU32<84>;
 	type MaxControllersInDeprecationBatch = MaxControllersInDeprecationBatch;
 	type EventListeners = (NominationPools, DelegatedStaking);
-	type PlanningEraOffset =
-		pezpallet_staking_async::PlanningEraOffsetOf<Runtime, RelaySessionDuration, ConstU32<5>>;
+	type PlanningEraOffset = CommitteePlanningOffset;
 	type RcClientInterface = ElectionStaysHome;
 	type MaxEraDuration = MaxEraDuration;
 	type MaxPruningItems = MaxPruningItems;
@@ -796,43 +795,32 @@ impl StakingSessionManager {
 	///
 	/// Exposures are built only for the committee an era's election was planned under. People
 	/// seats a committee every six hours on its own clock and the relay starts validating with
-	/// it within the hour, while this chain used to plan its eras five sessions after the last
+	/// it within the hour, while this chain used to plan its eras four sessions after the last
 	/// began, whatever People had done. A member seated in between validated with no exposure
 	/// here: an offence was dropped for want of one, and the work it did was counted in an era
 	/// it could not be paid for -- about half of every term on average.
 	///
 	/// So a new committee forces the next era, which starts once its election is delivered,
-	/// about an hour after the relay switches. Between committees the clock is held, so eras do
-	/// not run twice as often and the bonding period, counted in eras, keeps its length. If
-	/// People falls silent the clock takes over again at the payout cap, so staking never
-	/// stops on another chain's account. Before the first committee arrives it is the clock as
-	/// before.
-	///
-	/// Two limits. An era is never cut shorter than half of `SessionsPerEra`, so committees
-	/// arriving faster than designed cannot shrink the bonding period in real time. And a
-	/// forcing this did not set -- governance stopping eras, or forcing them always -- is left
-	/// alone: `CommitteeHoldsTheClock` records which `ForceNone` is ours.
+	/// about an hour after the relay switches. The clock is pushed back to the payout cap while
+	/// committees arrive (`CommitteePlanningOffset`), so eras do not run twice as often and the
+	/// bonding period, counted in eras, keeps its length; if People falls silent the clock still
+	/// plans at the cap. An era is never cut shorter than half of `SessionsPerEra`, so
+	/// committees arriving faster than designed cannot shorten the bonding period in real time.
+	/// Only `ForceNew` is ever written, and only over `NotForcing`: a forcing governance set --
+	/// stopping eras, or forcing them always -- is never touched.
 	fn plan_eras_on_the_committee(end_index: u32, era_pending: bool) {
 		use pezpallet_staking_async::{ForceEra, Forcing};
-		if era_pending || !Komite::has_snapshot() {
+		if era_pending
+			|| !Komite::has_snapshot()
+			|| ForceEra::<Runtime>::get() != Forcing::NotForcing
+		{
 			return;
 		}
-		match ForceEra::<Runtime>::get() {
-			Forcing::ForceAlways => return,
-			Forcing::ForceNone if !CommitteeHoldsTheClock::get() => return,
-			_ => {},
-		}
-		let forcing = if Komite::committee_changed_since_last_election()
+		if Komite::committee_changed_since_last_election()
 			&& Self::active_era_sessions(end_index) >= SessionsPerEra::get() / 2
 		{
-			Forcing::ForceNew
-		} else if Self::era_reached_payout_cap(end_index) {
-			Forcing::NotForcing
-		} else {
-			Forcing::ForceNone
-		};
-		CommitteeHoldsTheClock::put(forcing == Forcing::ForceNone);
-		ForceEra::<Runtime>::put(forcing);
+			ForceEra::<Runtime>::put(Forcing::ForceNew);
+		}
 	}
 
 	/// Sessions the active era will have run once the session after `end_index` starts.
@@ -854,11 +842,26 @@ impl StakingSessionManager {
 	}
 }
 
-/// Whether the `ForceNone` in staking's `ForceEra` was set by `plan_eras_on_the_committee`
-/// holding the clock between committees, rather than by governance stopping eras.
-#[pezframe_support::storage_alias]
-pub type CommitteeHoldsTheClock =
-	StorageValue<StakingSessionManager, bool, pezframe_support::storage::types::ValueQuery>;
+/// How many sessions before the payout cap the clock plans an era.
+///
+/// Upstream's offset, `PlanningEraOffsetOf`, before People has sent a committee. Once one is
+/// held eras follow the committee (`plan_eras_on_the_committee`) and the clock is only the
+/// fallback for a silent People, so it plans one session before the cap: late enough not to
+/// race a committee that is due, early enough that the era is not paid past the cap.
+pub struct CommitteePlanningOffset;
+impl Get<SessionIndex> for CommitteePlanningOffset {
+	fn get() -> SessionIndex {
+		if Komite::has_snapshot() {
+			1
+		} else {
+			<pezpallet_staking_async::PlanningEraOffsetOf<
+				Runtime,
+				RelaySessionDuration,
+				ConstU32<5>,
+			> as Get<SessionIndex>>::get()
+		}
+	}
+}
 
 #[derive(Encode, Decode)]
 // Call indices taken from zagros-next runtime.
