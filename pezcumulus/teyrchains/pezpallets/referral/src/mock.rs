@@ -78,6 +78,7 @@ parameter_types! {
 }
 
 impl pezpallet_identity_kyc::Config for Test {
+	type OnCitizenshipRenounced = ();
 	type OnCitizenshipRestored = Referral;
 	type OnCitizenshipGranted = ();
 	type VouchingWaitingPeriod = VouchingWaitingPeriod;

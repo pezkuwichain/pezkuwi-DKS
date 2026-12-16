@@ -1143,3 +1143,27 @@ fn restoring_a_citizenship_refunds_the_voucher() {
 		assert_eq!(refunded.penalty_score, before.penalty_score);
 	});
 }
+
+/// A citizen who leaves stops counting for their voucher, and the voucher is not charged.
+#[test]
+fn a_renounced_citizen_stops_counting_without_a_penalty() {
+	use pezpallet_identity_kyc::types::OnCitizenshipRenounced;
+	new_test_ext().execute_with(|| {
+		pezpallet_identity_kyc::KycStatuses::<Test>::insert(
+			REFERRED,
+			pezpallet_identity_kyc::types::KycLevel::Approved,
+		);
+		ReferralPallet::on_kyc_approved(&REFERRED, &REFERRER, None);
+		assert_eq!(ReferralCount::<Test>::get(REFERRER), 1);
+
+		ReferralPallet::on_citizenship_renounced(&REFERRED);
+
+		assert_eq!(ReferralCount::<Test>::get(REFERRER), 0);
+		assert!(!ReferralCount::<Test>::contains_key(REFERRER));
+		assert!(Referrals::<Test>::get(REFERRED).is_none());
+		let stats = ReferrerStatsStorage::<Test>::get(REFERRER);
+		assert_eq!(stats.total_referrals, 0);
+		assert_eq!(stats.revoked_referrals, 0);
+		assert_eq!(stats.penalty_score, 0);
+	});
+}

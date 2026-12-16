@@ -373,6 +373,24 @@ pub trait RebindAccount<AccountId> {
 /// easier to carry.
 impl<T: Config> pezpallet_identity_kyc::types::OnCitizenshipRevoked<T::AccountId> for Pezpallet<T> {
 	fn on_citizenship_revoked(who: &T::AccountId) {
+		Pezpallet::<T>::leave_the_register(who);
+	}
+}
+
+/// Leaving of one's own accord takes the same seats and the same dormancy flag with it. A
+/// judge or member who renounced used to stay on the roll, and with no citizenship left to
+/// revoke and no tiki left to take, nothing could remove them.
+impl<T: Config> pezpallet_identity_kyc::types::OnCitizenshipRenounced<T::AccountId>
+	for Pezpallet<T>
+{
+	fn on_citizenship_renounced(who: &T::AccountId) {
+		Pezpallet::<T>::leave_the_register(who);
+	}
+}
+
+impl<T: Config> Pezpallet<T> {
+	/// Clear what this pallet holds on someone who is no longer a citizen.
+	fn leave_the_register(who: &T::AccountId) {
 		if Dormant::<T>::take(who).is_some() {
 			DormantCount::<T>::mutate(|n| *n = n.saturating_sub(1));
 		}
