@@ -93,6 +93,21 @@ pub fn account_id(public: &Public) -> [u8; 32] {
 	pezsp_crypto_hashing::blake2_256(&data)
 }
 
+/// Whether 32 bytes parse as an Ed25519 or Sr25519 public key.
+///
+/// `MultiSignature::Ed25519` and `::Sr25519` verify against the account id itself, taken as a
+/// public key. A duqat id is a hash, and about half of all hashes parse as a curve point -- so
+/// without this a quantum adversary could solve for the discrete log of such an id and spend
+/// from the account with a plain elliptic-curve signature, never touching ML-DSA. Duqat
+/// verification refuses an id for which this is true, and key generation never produces one.
+///
+/// The parsers are the ones the Ed25519 and Sr25519 verifiers use, so "parses here" and "a
+/// signature could verify against it there" are the same set.
+pub fn is_classical_public_key(id: &[u8; 32]) -> bool {
+	ed25519_zebra::VerificationKey::try_from(&id[..]).is_ok()
+		|| schnorrkel::PublicKey::from_bytes(&id[..]).is_ok()
+}
+
 /// Split a public key into its sr25519 and ML-DSA-87 halves.
 pub fn split_public(public: &Public) -> (sr25519::Public, ml_dsa::Public) {
 	let raw = public.as_slice();
@@ -129,6 +144,17 @@ fn sub_seed(domain: &[u8], seed: &Seed) -> Seed {
 	(domain, seed).using_encoded(pezsp_crypto_hashing::blake2_256)
 }
 
+/// The sr25519 sub-seed for the `index`-th try. Index 0 is the original derivation, so a key
+/// whose first try already gives a usable id is the key it always was.
+fn sr25519_sub_seed(seed: &Seed, index: u32) -> Seed {
+	use codec::Encode;
+	if index == 0 {
+		sub_seed(SR25519_SEED_DOMAIN, seed)
+	} else {
+		(SR25519_SEED_DOMAIN, seed, index).using_encoded(pezsp_crypto_hashing::blake2_256)
+	}
+}
+
 fn derive_hard_junction(secret_seed: &Seed, cc: &[u8; 32]) -> Seed {
 	use codec::Encode;
 	(HDKD_DOMAIN, secret_seed, cc).using_encoded(pezsp_crypto_hashing::blake2_256)
@@ -138,6 +164,20 @@ impl Pair {
 	/// Get the seed for this key.
 	pub fn seed(&self) -> Seed {
 		self.seed
+	}
+
+	/// The key the seed gave before ids were checked: the first try, whatever its id parses as.
+	///
+	/// Only for tests that need a key whose id is also an elliptic-curve key, to show the chain
+	/// refuses it. Never use it to hold funds.
+	#[cfg(feature = "std")]
+	#[doc(hidden)]
+	pub fn first_try_from_seed(seed: &Seed) -> Pair {
+		Pair {
+			seed: *seed,
+			sr: sr25519::Pair::from_seed(&sr25519_sub_seed(seed, 0)),
+			pq: ml_dsa::Pair::from_seed(&sub_seed(ML_DSA_SEED_DOMAIN, seed)),
+		}
 	}
 }
 
@@ -149,9 +189,19 @@ impl TraitPair for Pair {
 
 	fn from_seed_slice(seed_slice: &[u8]) -> Result<Pair, SecretStringError> {
 		let seed: Seed = seed_slice.try_into().map_err(|_| SecretStringError::InvalidSeedLength)?;
-		let sr = sr25519::Pair::from_seed(&sub_seed(SR25519_SEED_DOMAIN, &seed));
 		let pq = ml_dsa::Pair::from_seed(&sub_seed(ML_DSA_SEED_DOMAIN, &seed));
-		Ok(Pair { seed, sr, pq })
+		// The first sr25519 half whose account id is not also an elliptic-curve public key
+		// (see `is_classical_public_key`). About half of all tries succeed, so this ends after
+		// two on average; the chance of needing more than 64 is below 2^-60.
+		let mut index = 0u32;
+		loop {
+			let sr = sr25519::Pair::from_seed(&sr25519_sub_seed(&seed, index));
+			let pair = Pair { seed, sr, pq: pq.clone() };
+			if !is_classical_public_key(&account_id(&pair.public())) {
+				return Ok(pair);
+			}
+			index = index.wrapping_add(1);
+		}
 	}
 
 	fn derive<Iter: Iterator<Item = DeriveJunction>>(
@@ -269,6 +319,48 @@ mod tests {
 		let plain = sr25519::Pair::from_string(&format!("{}//Alice", DEV_PHRASE), None).unwrap();
 		let (sr_public, _) = split_public(&alice().public());
 		assert_ne!(plain.public(), sr_public);
+	}
+
+	fn seed(i: u32) -> Seed {
+		let mut s = [0u8; 32];
+		s[..4].copy_from_slice(&i.to_le_bytes());
+		s
+	}
+
+	#[test]
+	fn a_generated_id_is_never_an_elliptic_curve_key() {
+		for i in 0..64 {
+			let id = account_id(&Pair::from_seed(&seed(i)).public());
+			assert!(!is_classical_public_key(&id), "seed {i} gave an id that parses as a key");
+		}
+	}
+
+	#[test]
+	fn a_first_try_that_is_usable_is_the_key_it_always_was() {
+		let (mut kept, mut moved) = (0, 0);
+		for i in 0..64 {
+			let first = Pair::first_try_from_seed(&seed(i));
+			let pair = Pair::from_seed(&seed(i));
+			if is_classical_public_key(&account_id(&first.public())) {
+				assert_ne!(pair.public(), first.public());
+				// Only the sr25519 half is retried.
+				assert_eq!(split_public(&pair.public()).1, split_public(&first.public()).1);
+				moved += 1;
+			} else {
+				assert_eq!(pair.public(), first.public());
+				kept += 1;
+			}
+		}
+		// Both branches are exercised; about half of first tries parse as a key.
+		assert!(kept > 10 && moved > 10, "kept {kept}, moved {moved}");
+	}
+
+	#[test]
+	fn the_check_recognises_both_elliptic_curve_schemes() {
+		let ed = crate::ed25519::Pair::from_seed(&[7; 32]).public();
+		let sr = sr25519::Pair::from_seed(&[7; 32]).public();
+		assert!(is_classical_public_key(&ed.0));
+		assert!(is_classical_public_key(&sr.0));
 	}
 
 	#[test]

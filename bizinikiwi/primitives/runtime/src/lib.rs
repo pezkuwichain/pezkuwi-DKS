@@ -587,7 +587,11 @@ impl Verify for MultiSignature {
 					})
 			},
 			Self::Duqat(sig) => {
-				duqat::account_id(&sig.public) == who && sig.verify_halves(msg.get())
+				// An id that is also an elliptic-curve key could be spent with a plain
+				// Ed25519 or Sr25519 signature, so a duqat account cannot be one.
+				duqat::account_id(&sig.public) == who
+					&& !duqat::is_classical_public_key(&who)
+					&& sig.verify_halves(msg.get())
 			},
 		}
 	}
@@ -1412,6 +1416,31 @@ mod tests {
 		let MultiSignature::Duqat(ref sig) = multi_sig else { unreachable!() };
 		let (sr_public, _) = duqat::split_public(&sig.public);
 		assert!(!multi_sig.verify(msg, &AccountId32::from(<[u8; 32]>::from(sr_public))));
+	}
+
+	#[test]
+	fn multi_signature_duqat_refuses_an_id_that_is_also_an_elliptic_curve_key() {
+		// Such an id could be spent with a plain Ed25519 or Sr25519 signature by whoever solves
+		// for its discrete log, so the duqat path must not make it a duqat account either.
+		let msg = &b"test-message"[..];
+		let seed = (0u8..)
+			.map(|i| [i; 32])
+			.find(|s| {
+				let id = duqat::account_id(&duqat::Pair::first_try_from_seed(s).public());
+				duqat::is_classical_public_key(&id)
+			})
+			.unwrap();
+		let first = duqat::Pair::first_try_from_seed(&seed);
+		let sig: MultiSignature =
+			DuqatSignature { public: first.public(), signature: first.sign(msg) }.into();
+		let account = MultiSigner::from(first.public()).into_account();
+		assert!(!sig.verify(msg, &account));
+
+		// The same seed through the key generator gives a usable account.
+		let pair = duqat::Pair::from_seed(&seed);
+		let sig: MultiSignature =
+			DuqatSignature { public: pair.public(), signature: pair.sign(msg) }.into();
+		assert!(sig.verify(msg, &MultiSigner::from(pair.public()).into_account()));
 	}
 
 	#[test]
