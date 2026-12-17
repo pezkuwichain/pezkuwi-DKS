@@ -106,7 +106,19 @@ pub fn run_to_block(n: BlockNumber) {
 		let next = System::block_number() + 1;
 		System::set_block_number(next);
 		Tnpos::on_initialize(next);
+		// What the runtime does in every block's inherent: note the relay's randomness.
+		Tnpos::note_relay_entropy(pezsp_io::hashing::blake2_256(&next.to_le_bytes()));
 	}
+}
+
+/// Jump to block `n` as if an era had just turned there, so the pool is open.
+///
+/// For tests about something other than the draw that move the clock a long way at once: the
+/// pool is closed from a third of the way through an era until it turns, and a bare jump would
+/// land inside that.
+pub fn jump_to(n: BlockNumber) {
+	System::set_block_number(n);
+	pezpallet_tnpos::EraStart::<Test>::put(n);
 }
 
 /// Register `who`'s keys the way a validator does, straight into the pallet's own register.
@@ -443,8 +455,8 @@ pub fn fill_every_stratum(per: u32) {
 /// Move directly to the reveal half of the current round, without triggering
 /// `on_initialize` -- so this can set up a round without also seating one.
 pub fn advance_to_reveal_window() {
-	let midpoint = pezpallet_tnpos::EraStart::<Test>::get() + EraLength::get() / 2;
-	while System::block_number() < midpoint {
+	let commit_end = pezpallet_tnpos::EraStart::<Test>::get() + EraLength::get() / 3;
+	while System::block_number() < commit_end {
 		System::set_block_number(System::block_number() + 1);
 	}
 }
@@ -462,6 +474,8 @@ pub fn seed_the_era() {
 	);
 	advance_to_reveal_window();
 	assert!(Tnpos::reveal_seed(RuntimeOrigin::signed(who), pre).is_ok());
+	// And the relay value this block's inherent would have noted, so a draw can follow.
+	Tnpos::note_relay_entropy([0x5e; 32]);
 }
 
 pub fn clear_seed() {

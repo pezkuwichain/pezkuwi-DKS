@@ -375,10 +375,41 @@ pub mod pezpallet {
 
 	/// The mixed seed for an era's draw, and the era it belongs to.
 	///
-	/// Spent when that era is drawn. An era with no round of its own has no seed and is
-	/// refused, rather than drawing from a value the whole chain has already seen.
+	/// Spent when that era is drawn. An era with no round of its own has no seed; it is drawn
+	/// from `RelayEntropy` alone, never from a value the whole chain has already seen.
 	#[pezpallet::storage]
 	pub type NextSeed<T: Config> = StorageValue<_, ([u8; 32], u32), OptionQuery>;
+
+	/// The relay chain's BABE randomness for the epoch of the relay block the last People
+	/// block was built on, and the People block that noted it.
+	///
+	/// Mixed into every draw (see `seed.rs`). The reveals alone are not enough: a member who is
+	/// the only one to commit picks the seed outright, and the pool is public, so they can try
+	/// preimages offline until the committee suits them. This value is fixed by relay VRFs
+	/// nobody chose for the purpose and is public only from the start of the relay epoch before
+	/// the draw, after every commitment and reveal is in and the candidate lists are frozen. It
+	/// is noted by the runtime from the verified relay state proof, every block, read only when
+	/// it is this block's or the previous one's -- a value left standing because the proof
+	/// stopped carrying it may belong to an epoch long gone -- and spent by the draw that uses it.
+	#[pezpallet::storage]
+	pub type RelayEntropy<T: Config> = StorageValue<_, ([u8; 32], BlockNumberFor<T>), OptionQuery>;
+
+	/// Each stratum's candidates as they stood when the commit third closed, and the era
+	/// they are for.
+	///
+	/// The draw reads these, not the live lists. The relay value the draw mixes in can be
+	/// known to one relay author up to two hours ahead, and a member who knew it could drop
+	/// their own eligibility -- unbond on the Asset Hub, withdraw a region -- to move the
+	/// others they hold up the list (REG-7). Frozen, a list cannot be reordered by anything
+	/// done after the freeze. A member who loses eligibility after it can still be drawn for
+	/// that one era; seated without the stake they had, they answer from what they still
+	/// have bonded (see the Asset Hub's slashing).
+	#[pezpallet::storage]
+	pub type FrozenCandidates<T: Config> = StorageValue<
+		_,
+		(u32, BoundedVec<(StratumId, BoundedVec<T::AccountId, T::MaxPoolSize>), ConstU32<16>>),
+		OptionQuery,
+	>;
 
 	/// Accounts barred from the pool, and the era their ban lifts.
 	#[pezpallet::storage]
@@ -538,6 +569,8 @@ pub mod pezpallet {
 		/// The pool is closed while the next committee's seed is being revealed; joining,
 		/// leaving and switching open again when the era turns.
 		PoolClosedForTheDraw,
+		/// The reveal window of this round has closed; the era turns without further reveals.
+		RevealWindowClosed,
 	}
 
 	#[pezpallet::genesis_config]
@@ -600,7 +633,23 @@ pub mod pezpallet {
 	impl<T: Config> Hooks<BlockNumberFor<T>> for Pezpallet<T> {
 		fn on_initialize(now: BlockNumberFor<T>) -> Weight {
 			let mut weight = T::DbWeight::get().reads(1);
-			if now < EraStart::<T>::get().saturating_add(T::EraLength::get()) {
+			let start = EraStart::<T>::get();
+			let (commit_end, _) = Self::phase_ends();
+			if now == start.saturating_add(commit_end) {
+				// Building the lists costs what the draw's own building of them costs.
+				Self::freeze_candidates(CurrentEra::<T>::get().saturating_add(1));
+				weight =
+					weight.saturating_add(T::WeightInfo::seat_committee(T::MaxPoolSize::get()));
+			}
+			if now < start.saturating_add(T::EraLength::get()) {
+				return weight;
+			}
+			// The draw needs the relay value the previous block noted. A block whose proof did
+			// not carry it is skipped and the next one tries: turning the era without it would
+			// let whoever built that block decide the seed.
+			weight = weight.saturating_add(T::DbWeight::get().reads(1));
+			if Self::fresh_relay_entropy().is_none() {
+				log::warn!(target: "tnpos", "no relay value to draw with; the era turns next block");
 				return weight;
 			}
 

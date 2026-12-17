@@ -796,13 +796,20 @@ no charge, on an answer the chain holds itself — a stratum no longer drawn fro
 or a gate that says no. Nobody can be removed because a notary's report is late, because a
 report from another chain left them out, or while they are still serving out the tenure period.
 
-The draw is seeded by commit–reveal across the era: commitments in the first half, reveals in
-the second, each era's seed derived from the previous one and the revealed preimage. No
-single participant chooses the seed, and the seed for an era does not exist until that era
-is underway. Who can be drawn is fixed before the seed can be seen: from the close of the
-commit half until the era turns, nobody may join the pool, leave it, switch stratum or
-withdraw keys — otherwise a member holding several places could keep or drop them after the
-reveals until the draw landed on theirs.
+The draw is seeded by commit–reveal — commitments in the first third of the era, reveals until
+its half — mixed with the relay chain's BABE randomness for the epoch the draw falls in. The
+reveals alone would not do: a member who is the only one to commit could try preimages against
+the public pool until the committee suited them. The relay value is public from the start of
+the epoch before, up to two hours ahead, so everything a committer or a member controls is fixed
+three hours before the draw: when the commit third closes, each stratum's candidate list is
+frozen and the draw reads the frozen lists (less anyone banned since), and from then until the
+era turns nobody may join the pool, leave it, switch stratum or withdraw keys. Dropping one's own
+eligibility after the freeze moves nobody up a list. There is no draw without the relay value;
+it is one value for the whole epoch, so the collator building a block cannot choose among values
+by choosing a relay parent or by leaving it out of its proof. An era nobody committed to is drawn
+from the relay value alone, so the committee rotates whether or not anyone commits. What remains
+is BABE's own: relay authors at the end of the epoch that fixes the value can withhold their
+blocks. Ring-VRF removes that in phase 2.
 
 ### 7.3 The floors that refuse to seat a weak committee
 

@@ -405,13 +405,13 @@ mod eviction {
 		new_test_ext().execute_with(|| {
 			let who: AccountId = 55;
 			// Joined in the chain's first period, on trust, just before it ends.
-			System::set_block_number(TenurePeriod::get() - 1);
+			jump_to(TenurePeriod::get() - 1);
 			ensure_has_keys(who);
 			set_trust(who, 1_000);
 			assert_ok!(Tnpos::join(RuntimeOrigin::signed(who), StratumId::Tenure));
 			// The period is over and this member has not served one yet: skipped by the draw,
 			// but still accruing the very spell eviction would reset.
-			System::set_block_number(TenurePeriod::get() + 1);
+			jump_to(TenurePeriod::get() + 1);
 			assert!(matches!(
 				Tnpos::stands_for(&who, StratumId::Tenure),
 				Err(Error::<Test>::NotEligible)
@@ -613,7 +613,7 @@ fn tenure_admits_on_trust_until_the_chain_is_old_enough_to_have_any() {
 		assert_eq!(InPoolSince::<Test>::get(ALICE), Some(System::block_number()));
 
 		// Past the window the gate is strict, and a newcomer with a perfect score is refused.
-		System::set_block_number(period + 1);
+		jump_to(period + 1);
 		set_trust(BOB, 1_000);
 		ensure_has_keys(BOB);
 		assert_noop!(
@@ -635,7 +635,7 @@ fn an_offender_starts_their_tenure_again_rather_than_waiting_the_ban_out() {
 		assert_ok!(Tnpos::join(RuntimeOrigin::signed(ALICE), StratumId::Tenure));
 
 		// A long, clean spell.
-		System::set_block_number(period * 3);
+		jump_to(period * 3);
 		assert!(InPoolSince::<Test>::get(ALICE).is_some());
 
 		// The offence removes them from the pool and takes the spell with it. Without that the
@@ -662,7 +662,7 @@ fn an_offender_starts_their_tenure_again_rather_than_waiting_the_ban_out() {
 
 		// Still short of a period, so switching is refused too -- the gate is the same from
 		// inside the pool as from outside it.
-		System::set_block_number(restarted + period - 1);
+		jump_to(restarted + period - 1);
 		set_trust(ALICE, 1_000);
 		assert_noop!(
 			Tnpos::switch_stratum(RuntimeOrigin::signed(ALICE), StratumId::Tenure),
@@ -671,7 +671,7 @@ fn an_offender_starts_their_tenure_again_rather_than_waiting_the_ban_out() {
 
 		// A full clean spell later, the switch is allowed and it does not reset the clock:
 		// moving stratum is not leaving the pool.
-		System::set_block_number(restarted + period);
+		jump_to(restarted + period);
 		set_trust(ALICE, 1_000);
 		assert_ok!(Tnpos::switch_stratum(RuntimeOrigin::signed(ALICE), StratumId::Tenure));
 		assert_eq!(InPoolSince::<Test>::get(ALICE), Some(restarted));
@@ -952,17 +952,81 @@ fn one_honest_contributor_changes_the_seed() {
 }
 
 #[test]
-fn seating_is_refused_when_no_seed_was_contributed() {
+fn seating_is_refused_with_nothing_unseen_to_draw_from() {
 	// Falling back to a predictable seed would hand an adversary the draw. Refusing keeps
-	// the previous committee, which is the safe direction.
+	// the previous committee, which is the safe direction. Reveals without the relay value
+	// are refused too: they are what a sole committer chooses.
 	new_test_ext().execute_with(|| {
 		fill_every_stratum(60);
+		RelayEntropy::<Test>::kill();
+		assert_noop!(
+			Tnpos::force_new_era(RuntimeOrigin::root()),
+			Error::<Test>::UnseatableConfiguration
+		);
 		clear_seed();
 		assert_noop!(
 			Tnpos::force_new_era(RuntimeOrigin::root()),
 			Error::<Test>::UnseatableConfiguration
 		);
 	});
+}
+
+mod relay_entropy {
+	use super::*;
+
+	fn drawn(relay: Option<[u8; 32]>) -> Vec<AccountId> {
+		let mut committee = Vec::new();
+		new_test_ext().execute_with(|| {
+			fill_every_stratum(60);
+			if let Some(vrf) = relay {
+				Tnpos::note_relay_entropy(vrf);
+			}
+			assert_ok!(Tnpos::force_new_era(RuntimeOrigin::root()));
+			committee = CurrentCommittee::<Test>::get().into_inner();
+		});
+		committee
+	}
+
+	// The audit's attack (STAKING-1): the only committer knows every preimage, so with the
+	// reveals as the whole seed they chose the committee offline. The same reveals under
+	// another relay value seat another committee, and that value does not exist yet when
+	// anybody commits or reveals.
+	#[test]
+	fn the_same_reveals_draw_differently_under_another_relay_value() {
+		let a = drawn(Some([1u8; 32]));
+		let b = drawn(Some([2u8; 32]));
+		assert!(!a.is_empty() && !b.is_empty());
+		assert_ne!(a, b, "the relay value did not reach the draw");
+	}
+
+	// STAKING-3: with nobody committing the committee never rotated. The relay value alone is
+	// unseen until the era's last block, so it is drawn from.
+	#[test]
+	fn a_round_nobody_committed_to_is_drawn_from_the_relay_value() {
+		new_test_ext().execute_with(|| {
+			fill_every_stratum(60);
+			clear_seed();
+			Tnpos::note_relay_entropy([7u8; 32]);
+			assert_ok!(Tnpos::force_new_era(RuntimeOrigin::root()));
+			assert!(!CurrentCommittee::<Test>::get().is_empty());
+		});
+	}
+
+	// A value the proof stopped carrying stays in storage, and everybody has seen it.
+	#[test]
+	fn a_stale_relay_value_is_not_drawn_from() {
+		new_test_ext().execute_with(|| {
+			fill_every_stratum(60);
+			clear_seed();
+			Tnpos::note_relay_entropy([7u8; 32]);
+			System::set_block_number(System::block_number() + 2);
+			assert!(RelayEntropy::<Test>::get().is_some());
+			assert_noop!(
+				Tnpos::force_new_era(RuntimeOrigin::root()),
+				Error::<Test>::UnseatableConfiguration
+			);
+		});
+	}
 }
 
 #[test]
@@ -1741,11 +1805,10 @@ mod session_report_weight {
 	}
 }
 
-/// Once the commit half closes the seed starts to be seen, so who can be drawn is fixed until
-/// the era turns. Otherwise a member with several places in a stratum could withdraw or add
-/// them after the seed is known until the draw landed on theirs.
+/// Once the commit third closes the candidate lists are frozen, so the pool is fixed until the
+/// era turns, in every round: a round nobody committed to is drawn too, from the relay value.
 #[test]
-fn the_pool_is_closed_while_the_seed_is_revealed() {
+fn the_pool_is_closed_from_the_freeze_until_the_era_turns() {
 	new_test_ext().execute_with(|| {
 		let carol: AccountId = 3;
 		join_pool(ALICE);
@@ -1753,16 +1816,10 @@ fn the_pool_is_closed_while_the_seed_is_revealed() {
 			set_perwerde(who, 1_000);
 			ensure_has_keys(who);
 		}
-
-		// A round with nothing committed draws nothing, so it leaves the pool open.
-		advance_to_reveal_window();
 		assert_ok!(Tnpos::join(RuntimeOrigin::signed(BOB), StratumId::Perwerde));
 
-		// The next round is building a seed: once its commit half closes, nobody moves.
-		run_to_block(EraStart::<Test>::get() + EraLength::get());
-		assert_ok!(Tnpos::commit_seed(RuntimeOrigin::signed(ALICE), blake2_256(&[1u8; 32])));
+		// Nothing committed, and still nobody moves once the commit third has closed.
 		advance_to_reveal_window();
-		set_perwerde(carol, 1_000);
 		assert_noop!(
 			Tnpos::join(RuntimeOrigin::signed(carol), StratumId::Perwerde),
 			Error::<Test>::PoolClosedForTheDraw
@@ -1773,8 +1830,69 @@ fn the_pool_is_closed_while_the_seed_is_revealed() {
 			Error::<Test>::PoolClosedForTheDraw
 		);
 
-		// The era turns, and the pool opens again for the next round's commit half.
+		// The era turns, and the pool opens again for the next round's commit third.
 		run_to_block(EraStart::<Test>::get() + EraLength::get());
 		assert_ok!(Tnpos::leave(RuntimeOrigin::signed(BOB)));
 	});
+}
+
+/// A ban takes effect at once, frozen list or not.
+#[test]
+fn a_member_banned_after_the_freeze_is_not_seated() {
+	let draw = |ban: Option<AccountId>| {
+		let mut committee = Vec::new();
+		new_test_ext().execute_with(|| {
+			fill_every_stratum(60);
+			Tnpos::freeze_candidates(CurrentEra::<Test>::get() + 1);
+			if let Some(who) = ban {
+				Banned::<Test>::insert(who, CurrentEra::<Test>::get() + 100);
+			}
+			assert_ok!(Tnpos::force_new_era(RuntimeOrigin::root()));
+			committee = CurrentCommittee::<Test>::get().into_inner();
+		});
+		committee
+	};
+	let seated = draw(None)[0];
+	assert!(!draw(Some(seated)).contains(&seated));
+}
+
+/// Reveals close at the era's half. The relay value the seed is mixed with can be known to
+/// its author up to two hours before the draw; a reveal still open then could be withheld
+/// against it.
+#[test]
+fn reveals_close_at_the_half() {
+	new_test_ext().execute_with(|| {
+		join_pool(ALICE);
+		let pre = [9u8; 32];
+		assert_ok!(Tnpos::commit_seed(RuntimeOrigin::signed(ALICE), blake2_256(&pre)));
+		let half = EraStart::<Test>::get() + EraLength::get() / 2;
+		System::set_block_number(half);
+		assert_noop!(
+			Tnpos::reveal_seed(RuntimeOrigin::signed(ALICE), pre),
+			Error::<Test>::RevealWindowClosed
+		);
+	});
+}
+
+/// REG-7: with the lists read live at the draw, a member who knew the seed could drop their
+/// own eligibility to move the others they hold up the list. The draw reads the lists frozen
+/// at the close of the commit third, so what is done after that changes nothing.
+#[test]
+fn dropping_eligibility_after_the_freeze_does_not_move_the_draw() {
+	let draw = |drop_one: bool| {
+		let mut committee = Vec::new();
+		new_test_ext().execute_with(|| {
+			fill_every_stratum(60);
+			Tnpos::freeze_candidates(CurrentEra::<Test>::get() + 1);
+			if drop_one {
+				let (who, _) =
+					PoolMembers::<Test>::iter().find(|(_, s)| *s == StratumId::Stake).unwrap();
+				remove_keys(who);
+			}
+			assert_ok!(Tnpos::force_new_era(RuntimeOrigin::root()));
+			committee = CurrentCommittee::<Test>::get().into_inner();
+		});
+		committee
+	};
+	assert_eq!(draw(false), draw(true));
 }
