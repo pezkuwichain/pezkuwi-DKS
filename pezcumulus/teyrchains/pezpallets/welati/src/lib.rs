@@ -2434,8 +2434,18 @@ pub mod pezpallet {
 		/// A proposal passes the moment its ayes reach the threshold; it fails once voting has
 		/// closed without them. Waiting for the deadline even after the votes are in would
 		/// hold the state up for no reason.
+		///
+		/// The ayes are counted here, over the members sitting now. A running count kept the
+		/// ayes of members who had since left -- a house replaced at an election, a seat the
+		/// court vacated -- and a proposal lives longer than a term has left, so sixty ayes
+		/// from an outgoing house and forty-one from the new one carried a budget that no
+		/// sitting majority had voted for (audit 2026-12-17, GOV-2).
 		#[pezpallet::call_index(22)]
-		#[pezpallet::weight(<T as pezpallet::Config>::WeightInfo::finalize_proposal())]
+		#[pezpallet::weight(<T as pezpallet::Config>::WeightInfo::finalize_proposal().saturating_add(
+			// The recount: the house's seats and the President's, and a vote looked up for
+			// each, with each seat's tiki.
+			T::DbWeight::get().reads(3u64.saturating_mul(u64::from(T::ParliamentSize::get()) + 1))
+		))]
 		pub fn finalize_proposal(origin: OriginFor<T>, proposal_id: u32) -> DispatchResult {
 			ensure_signed(origin)?;
 
@@ -2444,7 +2454,16 @@ pub mod pezpallet {
 			ensure!(proposal.status == ProposalStatus::Active, Error::<T>::ProposalNotActive);
 
 			let now = pezframe_system::Pezpallet::<T>::block_number();
-			let passed = proposal.aye_votes >= proposal.threshold;
+			// Read from the seats, not from the votes: the votes on a long proposal come from
+			// more than one house, and only the seats are bounded.
+			let sitting_ayes = Self::sitting_voters(&proposal.decision_type)
+				.iter()
+				.filter(|member| {
+					CollectiveVotes::<T>::get(proposal_id, *member)
+						.is_some_and(|v| v.vote == VoteChoice::Aye)
+				})
+				.count() as u32;
+			let passed = sitting_ayes >= proposal.threshold;
 			let closed = now > proposal.expires_at;
 			ensure!(passed || closed, Error::<T>::ProposalStillOpen);
 
@@ -4883,9 +4902,25 @@ pub mod pezpallet {
 				ensure!(turnout_percentage >= election.minimum_turnout, Error::<T>::QuorumNotMet);
 			}
 
+			// Only a citizen can be seated: every office is a tiki, and a tiki needs the citizen
+			// NFT. A candidate who left the register after standing used to win anyway, and the
+			// seating failed, reverted the whole count and left the election open for ever --
+			// the office never elected again, and in the founding period the genesis holder
+			// kept it (audit 2026-12-17, GOV-1). The next citizen in the count wins instead --
+			// but a majority is still a majority of every valid vote, the leaver's included, so
+			// the remaining candidates do not win outright on a smaller denominator.
+			let all_valid_votes: u32 = election
+				.candidates
+				.iter()
+				.filter_map(|candidate| ElectionCandidates::<T>::get(election_id, candidate))
+				.map(|info| info.vote_count)
+				.fold(0u32, |total, v| total.saturating_add(v));
 			let mut candidates_with_votes: Vec<(T::AccountId, u32)> = election
 				.candidates
 				.iter()
+				.filter(|candidate| {
+					pezpallet_tiki::Pezpallet::<T>::citizen_nft(*candidate).is_some()
+				})
 				.filter_map(|candidate| {
 					ElectionCandidates::<T>::get(election_id, candidate)
 						.map(|info| (candidate.clone(), info.vote_count))
@@ -4899,8 +4934,7 @@ pub mod pezpallet {
 					if candidates_with_votes.is_empty() {
 						return Ok(ElectionOutcome::Winners(Default::default()));
 					}
-					let total_valid_votes =
-						candidates_with_votes.iter().map(|(_, v)| *v).sum::<u32>().max(1);
+					let total_valid_votes = all_valid_votes.max(1);
 					let (top_winner, top_vote_count) = candidates_with_votes[0].clone();
 
 					if ((top_vote_count as u64).saturating_mul(100)) / (total_valid_votes as u64)
@@ -6514,6 +6548,34 @@ impl<T: Config> Pezpallet<T> {
 		);
 		AppointedRewsenbirCount::<T>::put(appointed.saturating_add(1));
 		Ok(())
+	}
+
+	/// Everyone who may vote now on a proposal of `decision_type`: at most the house and the
+	/// President.
+	pub fn sitting_voters(decision_type: &CollectiveDecisionType) -> Vec<T::AccountId> {
+		let house = || {
+			ParliamentMembers::<T>::get()
+				.into_iter()
+				.map(|member| member.account)
+				.filter(|who| pezpallet_tiki::Pezpallet::<T>::has_tiki(who, &Tiki::Parlementer))
+		};
+		let serok = || pezpallet_tiki::Pezpallet::<T>::current_holder(&Tiki::Serok).into_iter();
+		match decision_type {
+			CollectiveDecisionType::ParliamentSimpleMajority
+			| CollectiveDecisionType::ParliamentSuperMajority
+			| CollectiveDecisionType::ParliamentAbsoluteMajority
+			| CollectiveDecisionType::VetoOverride => house().collect(),
+			CollectiveDecisionType::ExecutiveDecision => serok().collect(),
+			CollectiveDecisionType::HybridDecision => {
+				let mut all: Vec<T::AccountId> = house().collect();
+				for s in serok() {
+					if !all.contains(&s) {
+						all.push(s);
+					}
+				}
+				all
+			},
+		}
 	}
 
 	/// On the roll and still holding the seat. The roll alone used to answer, and a seat whose
