@@ -462,7 +462,7 @@ pub type PoolAssetsExchanger = SingleAssetExchangeAdapter<
 >;
 
 pub struct XcmConfig;
-/// Calls that XCM `Transact` may not dispatch here, whatever origin it arrives with.
+/// What XCM `Transact` may dispatch here, whatever origin it arrives with.
 ///
 /// PEZ has a fixed supply of five billion and a halving schedule; nothing mints it and nothing
 /// burns it. That is a property of the design, and until now it was only a property of nobody
@@ -483,14 +483,104 @@ pub struct NoTouchingPez;
 impl Contains<RuntimeCall> for NoTouchingPez {
 	fn contains(call: &RuntimeCall) -> bool {
 		let pez = crate::PezAssetId::get();
-		!matches!(
+		match call {
+			RuntimeCall::Assets(inner) => !matches!(
+				inner,
+				pezpallet_assets::Call::force_asset_status { id, .. }
+					| pezpallet_assets::Call::start_destroy { id }
+					| pezpallet_assets::Call::mint { id, .. }
+					| pezpallet_assets::Call::burn { id, .. }
+					| pezpallet_assets::Call::force_create { id, .. }
+				if id.0 == pez
+			),
+			_ => ReachableFromAbroad::contains(call),
+		}
+	}
+}
+
+/// What another chain may dispatch here with `Transact`, besides administering assets other
+/// than PEZ: an allowlist (audit 2026-12-17, WIRING-2).
+///
+/// The executor shows `SafeCallFilter` only the outermost call, and Root dispatches what a
+/// wrapper carries past every filter. When this was a list of five PEZ calls to refuse,
+/// `Utility::batch_all([Assets::force_asset_status(pez, ..)])` from the relay made anyone
+/// PEZ's issuer, `Utility::dispatch_as` minted as the issuer or moved PEZ out of the
+/// treasury's keyless pots, and `Balances::force_transfer` emptied the airdrop and presale
+/// pots that "only People can spend, neither can Root". People closed the same door the same
+/// way (`TheRegisterIsNotWritableFromAbroad`). So this names the paths another chain's code
+/// builds and the jobs the relay's governance has here, and refuses the rest: no wrappers, no
+/// scheduler, no balance forcing, and raw storage only under the keys of the tunable constants
+/// (`governed_storage_keys`).
+pub struct ReachableFromAbroad;
+
+/// The storage-backed constants the relay's governance tunes with `System::set_storage`, as it
+/// does on every Asset Hub: the bridge fees and the election's phase lengths. Nothing else may be
+/// written raw from abroad -- a raw write is a write of anything, PEZ balances included.
+pub fn governed_storage_keys() -> [[u8; 16]; 8] {
+	[
+		bridging::XcmBridgeHubRouterBaseFee::key(),
+		bridging::XcmBridgeHubRouterByteFee::key(),
+		bridging::to_ethereum::BridgeHubEthereumBaseFee::key(),
+		crate::staking::SignedPhase::key(),
+		crate::staking::UnsignedPhase::key(),
+		crate::staking::SignedValidationPhase::key(),
+		crate::staking::StalledRoundTimeout::key(),
+		crate::staking::MinerPages::key(),
+	]
+}
+
+impl Contains<RuntimeCall> for ReachableFromAbroad {
+	fn contains(call: &RuntimeCall) -> bool {
+		if let RuntimeCall::System(pezframe_system::Call::set_storage { items }) = call {
+			let governed = governed_storage_keys();
+			return !items.is_empty()
+				&& items.iter().all(|(key, _)| governed.iter().any(|k| &k[..] == &key[..]));
+		}
+		matches!(
 			call,
-			RuntimeCall::Assets(pezpallet_assets::Call::force_asset_status { id, .. })
-				| RuntimeCall::Assets(pezpallet_assets::Call::start_destroy { id })
-				| RuntimeCall::Assets(pezpallet_assets::Call::mint { id, .. })
-				| RuntimeCall::Assets(pezpallet_assets::Call::burn { id, .. })
-				| RuntimeCall::Assets(pezpallet_assets::Call::force_create { id, .. })
-			if id.0 == pez
+			// The relay's session and offence reports. Root-only, which here is the relay.
+			RuntimeCall::StakingRcClient(
+				pezpallet_staking_async_rc_client::Call::relay_session_report { .. }
+					| pezpallet_staking_async_rc_client::Call::relay_new_offence_paged { .. }
+			)
+			// From People, each checking that origin when it dispatches: the committee, the
+			// treasury's distribution and spends, the two pots' spends, the emission parameter.
+			| RuntimeCall::Komite(pezpallet_komite::Call::set_committee { .. })
+			| RuntimeCall::PezTreasury(
+				pezpallet_pez_treasury::Call::activate_distribution { .. }
+					| pezpallet_pez_treasury::Call::spend_from_government_pot { .. }
+					| pezpallet_pez_treasury::Call::pay_from_incentive_pot { .. }
+			)
+			| RuntimeCall::AirdropPot(pezpallet_treasury::Call::spend { .. })
+			| RuntimeCall::PresalePot(pezpallet_treasury::Call::spend { .. })
+			| RuntimeCall::Parameters(..)
+			// The bridge hub reporting congestion on the bridge.
+			| RuntimeCall::ToZagrosXcmRouter(
+				pezpallet_xcm_bridge_hub_router::Call::report_bridge_status { .. }
+			)
+			// Foreign assets are created and run by the chains they come from.
+			| RuntimeCall::ForeignAssets(..)
+			// The relay's governance: this chain's code (public before it lands), the transport,
+			// the block producers, staking and its election (Root-only since F1), the treasury.
+			| RuntimeCall::System(pezframe_system::Call::authorize_upgrade { .. })
+			| RuntimeCall::PezkuwiXcm(
+				pezpallet_xcm::Call::force_xcm_version { .. }
+					| pezpallet_xcm::Call::force_default_xcm_version { .. }
+					| pezpallet_xcm::Call::force_subscribe_version_notify { .. }
+					| pezpallet_xcm::Call::force_unsubscribe_version_notify { .. }
+					| pezpallet_xcm::Call::force_suspension { .. }
+			)
+			| RuntimeCall::XcmpQueue(..)
+			| RuntimeCall::CollatorSelection(
+				pezpallet_collator_selection::Call::set_invulnerables { .. }
+					| pezpallet_collator_selection::Call::add_invulnerable { .. }
+					| pezpallet_collator_selection::Call::remove_invulnerable { .. }
+					| pezpallet_collator_selection::Call::set_desired_candidates { .. }
+					| pezpallet_collator_selection::Call::set_candidacy_bond { .. }
+			)
+			| RuntimeCall::Staking(..)
+			| RuntimeCall::MultiBlockElection(..)
+			| RuntimeCall::Treasury(..)
 		)
 	}
 }

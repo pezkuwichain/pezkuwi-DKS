@@ -3250,3 +3250,65 @@ mod a_non_transfer_proxy_moves_nothing {
 			});
 	}
 }
+
+/// WIRING-2: the filter saw only the outermost call, so a wrapper carried the forbidden one in,
+/// and the pots that "only People can spend" were open to `Balances::force_transfer`. What
+/// another chain may dispatch here is now named, and the wrappers are not among it.
+#[test]
+fn a_wrapped_or_forced_call_is_not_dispatchable_from_abroad() {
+	use asset_hub_zagros_runtime::{xcm_config::NoTouchingPez, OriginCaller, PezAssetId};
+	use pezframe_support::traits::Contains;
+
+	let who = || pezsp_runtime::MultiAddress::<AccountId, ()>::Id(AccountId::new([7u8; 32]));
+	let mint = RuntimeCall::Assets(pezpallet_assets::Call::mint {
+		id: PezAssetId::get().into(),
+		beneficiary: who(),
+		amount: 1,
+	});
+	let refused = vec![
+		RuntimeCall::Utility(pezpallet_utility::Call::batch_all { calls: vec![mint.clone()] }),
+		RuntimeCall::Utility(pezpallet_utility::Call::force_batch { calls: vec![mint.clone()] }),
+		RuntimeCall::Utility(pezpallet_utility::Call::dispatch_as {
+			as_origin: Box::new(OriginCaller::system(pezframe_system::RawOrigin::Root)),
+			call: Box::new(mint.clone()),
+		}),
+		RuntimeCall::Balances(pezpallet_balances::Call::force_transfer {
+			source: who(),
+			dest: who(),
+			value: 1,
+		}),
+		RuntimeCall::System(pezframe_system::Call::set_storage { items: vec![] }),
+		// A tunable constant's key alongside any other key is a raw write of that other key.
+		RuntimeCall::System(pezframe_system::Call::set_storage {
+			items: vec![
+				(bridging::XcmBridgeHubRouterByteFee::key().to_vec(), vec![]),
+				(b"anything else".to_vec(), vec![]),
+			],
+		}),
+		RuntimeCall::Scheduler(pezpallet_scheduler::Call::schedule {
+			when: 1,
+			maybe_periodic: None,
+			priority: 0,
+			call: Box::new(mint),
+		}),
+	];
+	for call in refused {
+		assert!(!NoTouchingPez::contains(&call), "XCM can dispatch {call:?}");
+	}
+	let allowed = vec![
+		// The relay's governance tuning the bridge fees, as it does on every Asset Hub.
+		RuntimeCall::System(pezframe_system::Call::set_storage {
+			items: vec![(bridging::XcmBridgeHubRouterByteFee::key().to_vec(), vec![])],
+		}),
+		RuntimeCall::System(pezframe_system::Call::authorize_upgrade {
+			code_hash: Default::default(),
+		}),
+		RuntimeCall::Komite(pezpallet_komite::Call::set_committee {
+			era: 1,
+			members: Default::default(),
+		}),
+	];
+	for call in allowed {
+		assert!(NoTouchingPez::contains(&call), "XCM cannot dispatch {call:?}");
+	}
+}
