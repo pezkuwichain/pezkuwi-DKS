@@ -376,6 +376,10 @@ impl pezpallet_identity_kyc::Config for Runtime {
 	// Welati is here for the dormancy count: a struck-off dormant citizen would otherwise
 	// be subtracted from the electorate twice.
 	type OnCitizenshipRevoked = (Referral, Trust, Welati);
+	// Leaving clears the same standing and seats, but charges nobody: the voucher is penalised
+	// for a fraud, and a citizen who leaves has not been found to be one. The referral side
+	// only stops counting them for the voucher.
+	type OnCitizenshipRenounced = (Referral, Trust, Welati);
 	// The other direction: a revocation the court reverses refunds what it charged the voucher.
 	type OnCitizenshipRestored = Referral;
 	// The new citizen's own standing, from whatever they earned before the day came.

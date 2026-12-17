@@ -608,6 +608,13 @@ pub mod pezpallet {
 				return Ok(Self::trust_score_of(who));
 			}
 
+			// A non-citizen holds no standing. Refusing to compute used to leave the last
+			// value in place, so a score nothing had cleared could never be cleared at all.
+			if !T::CitizenshipSource::is_citizen(who) {
+				Self::forget_standing(who);
+				return Ok(T::Score::zero());
+			}
+
 			let old_score = Self::trust_score_of(who);
 			let new_score = Self::calculate_trust_score(who)?;
 
@@ -624,6 +631,16 @@ pub mod pezpallet {
 				Self::deposit_event(Event::TotalTrustScoreUpdated { new_total });
 			}
 			Ok(new_score)
+		}
+
+		/// Remove an account's score and take it out of the running total.
+		fn forget_standing(who: &T::AccountId) {
+			let old_score = TrustScores::<T>::take(who);
+			if !old_score.is_zero() {
+				let new_total = Self::total_active_trust_score().saturating_sub(old_score);
+				TotalActiveTrustScore::<T>::put(new_total);
+				Self::deposit_event(Event::TotalTrustScoreUpdated { new_total });
+			}
 		}
 
 		/// Whether the roll is being held still right now.
@@ -774,12 +791,16 @@ pub mod pezpallet {
 		/// candidacy, because that checks citizenship too, but the total is what reward shares
 		/// are drawn against.
 		fn on_citizenship_revoked(who: &T::AccountId) {
-			let old_score = TrustScores::<T>::take(who);
-			if !old_score.is_zero() {
-				let new_total = Self::total_active_trust_score().saturating_sub(old_score);
-				TotalActiveTrustScore::<T>::put(new_total);
-				Self::deposit_event(Event::TotalTrustScoreUpdated { new_total });
-			}
+			Self::forget_standing(who);
+		}
+	}
+
+	impl<T: Config> pezpallet_identity_kyc::types::OnCitizenshipRenounced<T::AccountId>
+		for Pezpallet<T>
+	{
+		/// Leaving ends the standing exactly as losing citizenship does.
+		fn on_citizenship_renounced(who: &T::AccountId) {
+			Self::forget_standing(who);
 		}
 	}
 

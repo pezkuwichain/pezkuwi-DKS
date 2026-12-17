@@ -207,6 +207,9 @@ pub mod pezpallet {
 
 		/// Hook called when citizenship is revoked - used by referral pezpallet for penalty
 		type OnCitizenshipRevoked: crate::types::OnCitizenshipRevoked<Self::AccountId>;
+		/// Told when a citizen renounces. Everything a revocation clears except the voucher's
+		/// penalty; see [`crate::types::OnCitizenshipRenounced`].
+		type OnCitizenshipRenounced: crate::types::OnCitizenshipRenounced<Self::AccountId>;
 
 		/// Told when a revocation is undone, so whatever the revocation charged can be
 		/// refunded.
@@ -881,6 +884,16 @@ pub mod pezpallet {
 			if let Some(hash) = IdentityHashes::<T>::take(&who) {
 				IdentityHashToAccount::<T>::remove(hash);
 			}
+
+			// The honorary register only lists citizens; somebody who left is not one.
+			if HonoraryCitizens::<T>::take(&who).is_some() {
+				HonoraryCitizenCount::<T>::mutate(|n| *n = n.saturating_sub(1));
+			}
+
+			// Leaving used to clear only this pallet's records. The trust score stayed and kept
+			// drawing reward shares for good, a judge or member kept the seat with nobody able
+			// to remove it, and a dormant citizen was subtracted from the electorate twice.
+			T::OnCitizenshipRenounced::on_citizenship_renounced(&who);
 
 			Self::deposit_event(Event::CitizenshipRenounced { who });
 			Ok(())

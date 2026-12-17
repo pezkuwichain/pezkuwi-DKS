@@ -1170,3 +1170,17 @@ fn a_vouched_application_left_unconfirmed_still_expires() {
 		assert!(!crate::ReferralApprovedAt::<Test>::contains_key(APPLICANT));
 	});
 }
+
+/// The honorary register lists citizens only, so an honorary citizen who leaves leaves it.
+#[test]
+fn an_honorary_citizen_who_renounces_leaves_the_honorary_register() {
+	new_test_ext().execute_with(|| {
+		assert_ok!(IdentityKycPallet::register_honorary_citizen(&APPLICANT));
+		assert_eq!(crate::HonoraryCitizenCount::<Test>::get(), 1);
+
+		assert_ok!(IdentityKycPallet::renounce_citizenship(RuntimeOrigin::signed(APPLICANT)));
+
+		assert!(crate::HonoraryCitizens::<Test>::get(APPLICANT).is_none());
+		assert_eq!(crate::HonoraryCitizenCount::<Test>::get(), 0);
+	});
+}

@@ -991,3 +991,18 @@ mod emergency {
 		assert!(EmergencyCallFilter::contains(&contribute(None)));
 	}
 }
+
+#[test]
+fn every_transaction_is_weighed_as_duqat_signed() {
+	use pezframe_support::dispatch::DispatchClass;
+	// A transaction's weight cannot tell which scheme signed it, so the base weight carries
+	// the duqat verification cost for all of them (`pezsp_runtime::DUQAT_SIGNATURE_EXTRA_WEIGHT`).
+	let weights = BlockWeights::get();
+	for class in [DispatchClass::Normal, DispatchClass::Operational, DispatchClass::Mandatory] {
+		assert_eq!(
+			weights.get(class).base_extrinsic,
+			ExtrinsicBaseWeight::get() + pezsp_runtime::DUQAT_SIGNATURE_EXTRA_WEIGHT,
+		);
+	}
+	assert!(pezsp_runtime::DUQAT_SIGNATURE_EXTRA_WEIGHT.ref_time() > 0);
+}

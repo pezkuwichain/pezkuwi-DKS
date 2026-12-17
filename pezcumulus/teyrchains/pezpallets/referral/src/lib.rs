@@ -654,6 +654,32 @@ pub mod pezpallet {
 		}
 	}
 
+	/// A citizen who leaves stops counting for whoever vouched for them -- without a penalty.
+	///
+	/// A referral is standing for somebody who is a citizen. Before this, leaving cleared
+	/// nothing here: the voucher kept the count, and because a citizen who has left can no
+	/// longer be revoked, a voucher whose accounts left before anyone looked could never be
+	/// charged for them either. Taking the count back removes what such accounts were worth
+	/// without punishing anyone for an honest departure. Roles already earned stay earned.
+	impl<T: Config> pezpallet_identity_kyc::types::OnCitizenshipRenounced<T::AccountId>
+		for Pezpallet<T>
+	{
+		fn on_citizenship_renounced(who: &T::AccountId) {
+			let Some(referral_info) = Referrals::<T>::take(who) else { return };
+			let referrer = pezpallet_identity_kyc::Pezpallet::<T>::account_answering_for(
+				&referral_info.referrer,
+			);
+			ReferralCount::<T>::mutate_exists(&referrer, |count| {
+				let left = count.unwrap_or(0).saturating_sub(1);
+				*count = if left == 0 { None } else { Some(left) };
+			});
+			ReferrerStatsStorage::<T>::mutate(&referrer, |stats| {
+				stats.total_referrals = stats.total_referrals.saturating_sub(1);
+			});
+			T::TrustScoreUpdater::on_score_component_changed(&referrer);
+		}
+	}
+
 	/// Undo what a revocation charged the voucher.
 	impl<T: Config> pezpallet_identity_kyc::types::OnCitizenshipRestored<T::AccountId>
 		for Pezpallet<T>

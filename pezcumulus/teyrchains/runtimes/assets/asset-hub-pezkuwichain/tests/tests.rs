@@ -2985,3 +2985,161 @@ fn the_relay_cannot_descend_or_alias_into_a_teyrchain() {
 		"People's own message to the hub must still pass"
 	);
 }
+
+#[test]
+fn every_transaction_is_weighed_as_duqat_signed() {
+	use pezframe_support::{dispatch::DispatchClass, traits::Get};
+	// A transaction's weight cannot tell which scheme signed it, so the base weight carries
+	// the duqat verification cost for all of them (`pezsp_runtime::DUQAT_SIGNATURE_EXTRA_WEIGHT`).
+	let weights = asset_hub_pezkuwichain_runtime::RuntimeBlockWeights::get();
+	for class in [DispatchClass::Normal, DispatchClass::Operational, DispatchClass::Mandatory] {
+		assert_eq!(
+			weights.get(class).base_extrinsic,
+			asset_hub_pezkuwichain_runtime::weights::ExtrinsicBaseWeight::get()
+				+ pezsp_runtime::DUQAT_SIGNATURE_EXTRA_WEIGHT,
+		);
+	}
+}
+
+#[test]
+fn election_admin_and_manager_are_root_only() {
+	use pezpallet_election_provider_multi_block::{AdminOperation, ManagerOperation, Phase};
+	use pezsp_runtime::DispatchError;
+
+	ExtBuilder::<Runtime>::default().build().execute_with(|| {
+		pezframe_system::Pezpallet::<Runtime>::set_block_number(1);
+		// The external staking-miner account the upstream runtime trusted here
+		// (5GBoBNFP9TA7nAk82i6SUZJimerbdhxaRgyC2PVcdYQMdb8e); its key is held outside this
+		// network, so it must hold no election power.
+		let upstream_miner = AccountId::from(hex!(
+			"b65991822483a6c3bd24b1dcf6afd3e270525da1f9c8c22a4373d1e1079e236a"
+		));
+		assert_noop!(
+			asset_hub_pezkuwichain_runtime::MultiBlockElection::manage(
+				RuntimeOrigin::signed(upstream_miner.clone()),
+				ManagerOperation::ForceSetPhase(Phase::Emergency),
+			),
+			DispatchError::BadOrigin,
+		);
+		assert_noop!(
+			asset_hub_pezkuwichain_runtime::MultiBlockElection::admin(
+				RuntimeOrigin::signed(upstream_miner),
+				AdminOperation::SetMinUntrustedScore(Default::default()),
+			),
+			DispatchError::BadOrigin,
+		);
+		assert_ok!(asset_hub_pezkuwichain_runtime::MultiBlockElection::manage(
+			RuntimeOrigin::root(),
+			ManagerOperation::ForceSetPhase(Phase::Emergency),
+		));
+	});
+}
+
+/// Eras follow People's committee. A new committee plans the next era at once; between
+/// committees the clock is held, so a member People seats is exposed from its first era rather
+/// than validating unexposed until this chain's own clock came round.
+mod eras_follow_the_committee {
+	use super::*;
+	use asset_hub_pezkuwichain_runtime::staking::{SessionsPerEra, StakingSessionManager};
+	use pezpallet_session::SessionManager;
+	use pezpallet_staking_async::{ActiveEra, ActiveEraInfo, BondedEras, CurrentEra};
+
+	fn seat(era: u32) {
+		let members =
+			pezframe_support::BoundedVec::try_from(vec![(AccountId::from([1u8; 32]), 7u128)])
+				.unwrap();
+		let people: RuntimeOrigin = pezpallet_xcm::Origin::Xcm(
+			testnet_teyrchains_constants::pezkuwichain::locations::PeopleLocation::get(),
+		)
+		.into();
+		assert_ok!(asset_hub_pezkuwichain_runtime::Komite::set_committee(people, era, members));
+	}
+
+	/// Era 1 is active, started at session 1, elected under committee 1. Written as state
+	/// rather than planned, so no election is left running for the next era to wait on.
+	fn era_one_active() {
+		seat(1);
+		asset_hub_pezkuwichain_runtime::Komite::note_era_planned();
+		asset_hub_pezkuwichain_runtime::Komite::note_era_activated();
+		CurrentEra::<Runtime>::put(1);
+		ActiveEra::<Runtime>::put(ActiveEraInfo { index: 1, start: Some(0) });
+		BondedEras::<Runtime>::put(pezframe_support::BoundedVec::truncate_from(vec![
+			(0, 0),
+			(1, 1),
+		]));
+	}
+
+	/// The first committee waits half an era like any other, then plans at once.
+	#[test]
+	fn a_first_committee_plans_after_half_an_era() {
+		ExtBuilder::<Runtime>::default().build().execute_with(|| {
+			ActiveEra::<Runtime>::put(ActiveEraInfo { index: 0, start: Some(0) });
+			CurrentEra::<Runtime>::put(0);
+			BondedEras::<Runtime>::put(pezframe_support::BoundedVec::truncate_from(vec![(0, 0)]));
+			seat(1);
+			let mut session = 0;
+			while CurrentEra::<Runtime>::get() == Some(0) && session < SessionsPerEra::get() {
+				StakingSessionManager::end_session(session);
+				session += 1;
+			}
+			assert_eq!(session, SessionsPerEra::get() / 2, "the new committee did not plan an era");
+		});
+	}
+
+	#[test]
+	fn a_new_committee_plans_an_era_and_the_clock_waits_for_it() {
+		ExtBuilder::<Runtime>::default().build().execute_with(|| {
+			era_one_active();
+			// Past where the clock used to plan, short of the cap: nothing is planned.
+			for session in 1..SessionsPerEra::get() - 1 {
+				StakingSessionManager::end_session(session);
+			}
+			assert_eq!(
+				CurrentEra::<Runtime>::get(),
+				Some(1),
+				"the clock planned between committees"
+			);
+		});
+		ExtBuilder::<Runtime>::default().build().execute_with(|| {
+			era_one_active();
+			for session in 1..SessionsPerEra::get() / 2 {
+				StakingSessionManager::end_session(session);
+			}
+			seat(2);
+			StakingSessionManager::end_session(SessionsPerEra::get() / 2);
+			assert_eq!(
+				CurrentEra::<Runtime>::get(),
+				Some(2),
+				"the new committee waited for the clock"
+			);
+		});
+	}
+
+	#[test]
+	fn governance_stopping_eras_is_not_overridden() {
+		ExtBuilder::<Runtime>::default().build().execute_with(|| {
+			era_one_active();
+			pezpallet_staking_async::ForceEra::<Runtime>::put(
+				pezpallet_staking_async::Forcing::ForceNone,
+			);
+			seat(2);
+			for session in 1..3 * SessionsPerEra::get() {
+				StakingSessionManager::end_session(session);
+			}
+			assert_eq!(CurrentEra::<Runtime>::get(), Some(1), "a committee overrode governance");
+		});
+	}
+
+	#[test]
+	fn the_clock_takes_over_when_people_falls_silent() {
+		ExtBuilder::<Runtime>::default().build().execute_with(|| {
+			era_one_active();
+			let mut session = 1;
+			while CurrentEra::<Runtime>::get() == Some(1) && session < 3 * SessionsPerEra::get() {
+				StakingSessionManager::end_session(session);
+				session += 1;
+			}
+			assert_eq!(CurrentEra::<Runtime>::get(), Some(2), "staking stopped without People");
+		});
+	}
+}

@@ -23,9 +23,10 @@
 use crate::benchmarks;
 use alloc::{vec, vec::Vec};
 use pezframe_system::Pezpallet as System;
+use pezsp_core::duqat;
 use pezsp_runtime::{
-	traits::{AppVerify, Hash},
-	RuntimeAppPublic,
+	traits::{AppVerify, Hash, Verify},
+	AccountId32, DuqatSignature, MultiSignature, RuntimeAppPublic,
 };
 
 mod crypto {
@@ -35,6 +36,22 @@ mod crypto {
 	app_crypto!(sr25519, TEST_KEY_TYPE_ID);
 }
 pub type SignerId = crypto::Public;
+
+/// The message the duqat fixture signs. Signed payloads above 256 bytes are hashed before
+/// signing, so 256 bytes is the longest message a transaction signature ever covers.
+pub const DUQAT_FIXTURE_MESSAGE: [u8; 256] = [0x42; 256];
+
+/// A duqat signature on [`DUQAT_FIXTURE_MESSAGE`] and the account it belongs to.
+///
+/// A runtime cannot sign with a duqat key (that needs `full_crypto`, which no runtime builds
+/// with, and there is no host function for ML-DSA), so the benchmark verifies a signature made
+/// ahead of time. `write_duqat_fixture` below regenerates the two files.
+pub fn duqat_fixture() -> (MultiSignature, AccountId32) {
+	let public = duqat::Public::from_raw(*include_bytes!("duqat_fixture/public.bin"));
+	let signature = duqat::Signature::from_raw(*include_bytes!("duqat_fixture/signature.bin"));
+	let who = AccountId32::from(duqat::account_id(&public));
+	(DuqatSignature { public, signature }.into(), who)
+}
 
 pub struct Pezpallet<T: Config>(System<T>);
 pub trait Config: pezframe_system::Config {}
@@ -101,11 +118,60 @@ benchmarks! {
 		});
 	}
 
+	// A duqat signature verified the way a signed transaction is: `MultiSignature::verify`
+	// against the account, which hashes the carried key, checks the sr25519 half through the
+	// host function and the ML-DSA-87 half in the runtime itself. Comparing it with
+	// `sr25519_verification` gives what a duqat signature costs on top of a classic one.
+	duqat_verification {
+		let i in 0 .. 100;
+
+		let (sig, who) = duqat_fixture();
+	}: {
+		(0..i).for_each(|_| {
+			assert!(sig.verify(&DUQAT_FIXTURE_MESSAGE[..], &who));
+		});
+	}
+
 	impl_benchmark_test_suite!(
 		Pezpallet,
 		mock::new_test_ext(),
 		mock::Test,
 	);
+}
+
+#[cfg(test)]
+mod duqat_fixture_tests {
+	use super::*;
+	use pezsp_core::Pair;
+
+	#[test]
+	fn the_fixture_verifies_and_a_flipped_byte_does_not() {
+		let (sig, who) = duqat_fixture();
+		assert!(sig.verify(&DUQAT_FIXTURE_MESSAGE[..], &who));
+
+		let MultiSignature::Duqat(inner) = sig.clone() else { panic!("not duqat") };
+		// One byte in each half of the signature, and the message.
+		for at in [3, 64 + 3] {
+			let mut bad = inner.clone();
+			let mut raw = bad.signature.0;
+			raw[at] ^= 1;
+			bad.signature = duqat::Signature::from_raw(raw);
+			assert!(!MultiSignature::from(*bad).verify(&DUQAT_FIXTURE_MESSAGE[..], &who));
+		}
+		assert!(!sig.verify(&[0x43u8; 256][..], &who));
+	}
+
+	/// `cargo test -p pezframe-benchmarking --features runtime-benchmarks write_duqat_fixture -- --ignored`
+	#[test]
+	#[ignore]
+	fn write_duqat_fixture() {
+		let pair = duqat::Pair::from_seed(&[0x44; 32]);
+		let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/src/duqat_fixture");
+		std::fs::create_dir_all(dir).unwrap();
+		std::fs::write(format!("{dir}/public.bin"), pair.public().0).unwrap();
+		std::fs::write(format!("{dir}/signature.bin"), pair.sign(&DUQAT_FIXTURE_MESSAGE).0)
+			.unwrap();
+	}
 }
 
 #[cfg(test)]

@@ -960,3 +960,90 @@ fn evict_is_charged_for_the_house_gate() {
 	assert!(charged.all_gte(W::switch_stratum()), "{charged:?} < {:?}", W::switch_stratum());
 	assert!(charged.all_gte(W::evict()));
 }
+
+/// Leaving of one's own accord clears what a revocation clears: the seat, the collective's
+/// copy of it, and the trust standing. A judge who renounced used to keep the bench and the
+/// vote with nobody able to remove them, and the score kept drawing reward shares for good.
+mod renouncing_clears_seat_and_standing {
+	use super::the_court_roster::{account, new_test_ext};
+	use super::*;
+	use people_pezkuwichain_runtime::{DiwanCollective, IdentityKyc, Welati};
+	use pezframe_support::assert_ok;
+	use pezpallet_identity_kyc::types::KycLevel;
+
+	const JURIST: [u8; 32] = [10u8; 32];
+
+	#[test]
+	fn a_judge_who_renounces_leaves_the_bench_and_the_score() {
+		new_test_ext().execute_with(|| {
+			let judge = account(JURIST);
+			// Genesis mints the founding government's NFT; the register entry is the other half
+			// of being a citizen.
+			pezpallet_identity_kyc::KycStatuses::<Runtime>::insert(&judge, KycLevel::Approved);
+			pezpallet_identity_kyc::CitizenCount::<Runtime>::mutate(|n| *n += 1);
+			assert_ok!(Welati::appoint_diwan_member(RuntimeOrigin::root(), judge.clone().into()));
+			pezpallet_trust::TrustScores::<Runtime>::insert(&judge, 100);
+			pezpallet_trust::TotalActiveTrustScore::<Runtime>::put(100);
+
+			assert_ok!(IdentityKyc::renounce_citizenship(RuntimeOrigin::signed(judge.clone())));
+
+			assert!(Welati::diwan_members().iter().all(|m| m.account != judge));
+			assert!(
+				!pezpallet_collective::Members::<Runtime, DiwanCollective>::get().contains(&judge)
+			);
+			assert_eq!(pezpallet_trust::TrustScores::<Runtime>::get(&judge), 0);
+			assert_eq!(pezpallet_trust::TotalActiveTrustScore::<Runtime>::get(), 0);
+		});
+	}
+}
+
+/// A NonTransfer delegate is told what it may do, not what it may not. The filter used to be a
+/// list of exclusions, and `Vesting::vested_transfer` was not on it: a delegate the principal
+/// had limited could move the principal's balance to itself.
+mod a_non_transfer_proxy_moves_nothing {
+	use super::*;
+	use people_pezkuwichain_runtime::ProxyType;
+	use pezframe_support::traits::InstanceFilter;
+
+	fn bob() -> AccountId {
+		AccountId::from([2u8; 32])
+	}
+
+	#[test]
+	fn value_moving_calls_are_refused() {
+		let calls = vec![
+			RuntimeCall::Vesting(pezpallet_vesting::Call::vested_transfer {
+				target: bob().into(),
+				schedule: pezpallet_vesting::VestingInfo::new(500, 500, 0),
+			}),
+			RuntimeCall::Balances(pezpallet_balances::Call::transfer_keep_alive {
+				dest: bob().into(),
+				value: 1,
+			}),
+			RuntimeCall::Recovery(pezpallet_recovery::Call::set_friend_groups {
+				friend_groups: vec![],
+			}),
+			RuntimeCall::Society(pezpallet_society::Call::bid { value: 1 }),
+			RuntimeCall::Welati(pezpallet_welati::Call::spend_budget {
+				beneficiary: bob(),
+				amount: 1,
+			}),
+			RuntimeCall::IdentityKyc(pezpallet_identity_kyc::Call::renounce_citizenship {}),
+		];
+		for call in calls {
+			assert!(!ProxyType::NonTransfer.filter(&call), "a delegate could make {call:?}");
+		}
+	}
+
+	#[test]
+	fn the_principals_own_business_is_allowed() {
+		let calls = vec![
+			RuntimeCall::Vesting(pezpallet_vesting::Call::vest {}),
+			RuntimeCall::System(pezframe_system::Call::remark { remark: vec![] }),
+			RuntimeCall::Messaging(pezpallet_messaging::Call::acknowledge_messages {}),
+		];
+		for call in calls {
+			assert!(ProxyType::NonTransfer.filter(&call), "a delegate could not make {call:?}");
+		}
+	}
+}

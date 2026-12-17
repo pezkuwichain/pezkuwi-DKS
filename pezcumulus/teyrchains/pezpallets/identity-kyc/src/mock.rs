@@ -114,6 +114,7 @@ parameter_types! {
 }
 
 impl crate::Config for Test {
+	type OnCitizenshipRenounced = ();
 	type OnCitizenshipRestored = ();
 	type OnCitizenshipGranted = MockOnCitizenshipGranted;
 	type VouchingWaitingPeriod = VouchingWaitingPeriod;

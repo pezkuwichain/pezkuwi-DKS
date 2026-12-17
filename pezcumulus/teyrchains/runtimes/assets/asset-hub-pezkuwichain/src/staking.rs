@@ -98,11 +98,6 @@ pezframe_election_provider_support::generate_solution_type!(
 	>(16)
 );
 
-ord_parameter_types! {
-	// Reference account, carried over with the upstream constant: 5GBoBNFP9TA7nAk82i6SUZJimerbdhxaRgyC2PVcdYQMdb8e
-	pub const ZagrosStakingMiner: AccountId = AccountId::from(hex_literal::hex!("b65991822483a6c3bd24b1dcf6afd3e270525da1f9c8c22a4373d1e1079e236a"));
-}
-
 #[cfg(feature = "runtime-benchmarks")]
 parameter_types! {
 	pub BenchElectionBounds: pezframe_election_provider_support::bounds::ElectionBounds =
@@ -136,10 +131,10 @@ impl multi_block::Config for Runtime {
 	type SignedValidationPhase = SignedValidationPhase;
 	type VoterSnapshotPerBlock = VoterSnapshotPerBlock;
 	type TargetSnapshotPerBlock = TargetSnapshotPerBlock;
-	type AdminOrigin =
-		EitherOfDiverse<EnsureRoot<AccountId>, EnsureSignedBy<ZagrosStakingMiner, AccountId>>;
-	type ManagerOrigin =
-		EitherOfDiverse<EnsureRoot<AccountId>, EnsureSignedBy<ZagrosStakingMiner, AccountId>>;
+	// Root only: the upstream constant here was an external staking-miner account whose key
+	// is held outside this network, and it could force election phases and results.
+	type AdminOrigin = EnsureRoot<AccountId>;
+	type ManagerOrigin = EnsureRoot<AccountId>;
 	type DataProvider = Staking;
 	type MinerConfig = Self;
 	type Verifier = MultiBlockElectionVerifier;
@@ -552,8 +547,7 @@ impl pezpallet_staking_async::Config for Runtime {
 	type HistoryDepth = pezframe_support::traits::ConstU32<84>;
 	type MaxControllersInDeprecationBatch = MaxControllersInDeprecationBatch;
 	type EventListeners = (NominationPools, DelegatedStaking);
-	type PlanningEraOffset =
-		pezpallet_staking_async::PlanningEraOffsetOf<Runtime, RelaySessionDuration, ConstU32<5>>;
+	type PlanningEraOffset = CommitteePlanningOffset;
 	type RcClientInterface = ElectionStaysHome;
 	type MaxEraDuration = MaxEraDuration;
 	type MaxPruningItems = MaxPruningItems;
@@ -753,6 +747,8 @@ impl pezpallet_session::SessionManager<AccountId> for StakingSessionManager {
 			None
 		};
 
+		Self::plan_eras_on_the_committee(end_index, current_era > active_era_idx);
+
 		// Points come from the relay's reports (`RelayReportsAreWork`); this report only turns
 		// the clock. It used to give every validator here an equal 20, which counted nothing.
 		let report =
@@ -800,17 +796,75 @@ impl StakingSessionManager {
 			.is_err() && pezpallet_staking_async::NextElectionPage::<Runtime>::get().is_none()
 	}
 
+	/// Plan an era when People seats a new committee, rather than on this chain's own clock.
+	///
+	/// Exposures are built only for the committee an era's election was planned under. People
+	/// seats a committee every six hours on its own clock and the relay starts validating with
+	/// it within the hour, while this chain used to plan its eras four sessions after the last
+	/// began, whatever People had done. A member seated in between validated with no exposure
+	/// here: an offence was dropped for want of one, and the work it did was counted in an era
+	/// it could not be paid for -- about half of every term on average.
+	///
+	/// So a new committee forces the next era, which starts once its election is delivered,
+	/// about an hour after the relay switches. The clock is pushed back to the payout cap while
+	/// committees arrive (`CommitteePlanningOffset`), so eras do not run twice as often and the
+	/// bonding period, counted in eras, keeps its length; if People falls silent the clock still
+	/// plans at the cap. An era is never cut shorter than half of `SessionsPerEra`, so
+	/// committees arriving faster than designed cannot shorten the bonding period in real time.
+	/// Only `ForceNew` is ever written, and only over `NotForcing`: a forcing governance set --
+	/// stopping eras, or forcing them always -- is never touched.
+	fn plan_eras_on_the_committee(end_index: u32, era_pending: bool) {
+		use pezpallet_staking_async::{ForceEra, Forcing};
+		if era_pending
+			|| !Komite::has_snapshot()
+			|| ForceEra::<Runtime>::get() != Forcing::NotForcing
+		{
+			return;
+		}
+		if Komite::committee_changed_since_last_election()
+			&& Self::active_era_sessions(end_index) >= SessionsPerEra::get() / 2
+		{
+			ForceEra::<Runtime>::put(Forcing::ForceNew);
+		}
+	}
+
+	/// Sessions the active era will have run once the session after `end_index` starts.
+	fn active_era_sessions(end_index: u32) -> u32 {
+		let started = pezpallet_staking_async::BondedEras::<Runtime>::get()
+			.last()
+			.map(|(_, session)| *session)
+			.unwrap_or(0);
+		(end_index + 1).saturating_sub(started)
+	}
+
 	/// The active era, if a new one started at the session after `end_index`, would have run
 	/// `SessionsPerEra` sessions. In production that is `MaxEraDuration`, six one-hour sessions,
 	/// the longest an era is paid for. In a fast runtime sessions are twenty blocks, shorter
 	/// than an election, so this is the path every era takes there and the wait for delivery
 	/// is exercised only by the unit test.
 	fn era_reached_payout_cap(end_index: u32) -> bool {
-		let started = pezpallet_staking_async::BondedEras::<Runtime>::get()
-			.last()
-			.map(|(_, session)| *session)
-			.unwrap_or(0);
-		(end_index + 1).saturating_sub(started) >= SessionsPerEra::get()
+		Self::active_era_sessions(end_index) >= SessionsPerEra::get()
+	}
+}
+
+/// How many sessions before the payout cap the clock plans an era.
+///
+/// Upstream's offset, `PlanningEraOffsetOf`, before People has sent a committee. Once one is
+/// held eras follow the committee (`plan_eras_on_the_committee`) and the clock is only the
+/// fallback for a silent People, so it plans one session before the cap: late enough not to
+/// race a committee that is due, early enough that the era is not paid past the cap.
+pub struct CommitteePlanningOffset;
+impl pezframe_support::traits::Get<SessionIndex> for CommitteePlanningOffset {
+	fn get() -> SessionIndex {
+		if Komite::has_snapshot() {
+			1
+		} else {
+			<pezpallet_staking_async::PlanningEraOffsetOf<
+				Runtime,
+				RelaySessionDuration,
+				ConstU32<5>,
+			> as pezframe_support::traits::Get<SessionIndex>>::get()
+		}
 	}
 }
 

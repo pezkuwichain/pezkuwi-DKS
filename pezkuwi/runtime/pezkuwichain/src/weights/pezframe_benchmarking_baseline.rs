@@ -106,4 +106,15 @@ impl<T: pezframe_system::Config> pezframe_benchmarking::baseline::WeightInfo for
 			// Standard Error: 323_773
 			.saturating_add(Weight::from_parts(69_742_486, 0).saturating_mul(i.into()))
 	}
+	/// The range of component `i` is `[0, 100]`.
+	fn duqat_verification(i: u32, ) -> Weight {
+		// Proof Size summary in bytes:
+		//  Measured:  `0`
+		//  Estimated: `0`
+		// Minimum execution time: 290_000 picoseconds.
+		Weight::from_parts(904_646_499, 0)
+			.saturating_add(Weight::from_parts(0, 0))
+			// Standard Error: 5_018_417
+			.saturating_add(Weight::from_parts(845_569_578, 0).saturating_mul(i.into()))
+	}
 }

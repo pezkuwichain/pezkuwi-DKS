@@ -1064,3 +1064,34 @@ mod owed {
 		});
 	}
 }
+
+/// A score left on somebody who is not a citizen is cleared the next time it is recomputed,
+/// whatever left it there. Refusing to compute used to leave it in place for good.
+#[test]
+fn recomputing_a_non_citizen_clears_the_score_and_the_total() {
+	new_test_ext().execute_with(|| {
+		let non_citizen = 999u64;
+		TrustScores::<Test>::insert(non_citizen, 50);
+		TotalActiveTrustScore::<Test>::put(50);
+
+		assert_eq!(TrustPallet::update_score_for_account(&non_citizen), Ok(0));
+
+		assert_eq!(TrustScores::<Test>::get(non_citizen), 0);
+		assert_eq!(TotalActiveTrustScore::<Test>::get(), 0);
+	});
+}
+
+/// Renouncing ends the standing the way a revocation does.
+#[test]
+fn renouncing_removes_the_score_from_the_total() {
+	use pezpallet_identity_kyc::types::OnCitizenshipRenounced;
+	new_test_ext().execute_with(|| {
+		TrustScores::<Test>::insert(1, 70);
+		TotalActiveTrustScore::<Test>::put(100);
+
+		<TrustPallet as OnCitizenshipRenounced<u64>>::on_citizenship_renounced(&1);
+
+		assert_eq!(TrustScores::<Test>::get(1), 0);
+		assert_eq!(TotalActiveTrustScore::<Test>::get(), 30);
+	});
+}

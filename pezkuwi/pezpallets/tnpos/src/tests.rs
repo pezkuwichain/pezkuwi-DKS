@@ -1704,7 +1704,13 @@ mod withheld_seeds {
 			fill_every_stratum(60);
 			let withheld = PoolMembers::<Test>::iter().nth(1).map(|(w, _)| w).unwrap();
 			SeedCommitments::<Test>::insert(1, withheld, [7u8; 32]);
-			assert_ok!(Tnpos::leave(RuntimeOrigin::signed(withheld)));
+			// The round is being revealed, so leaving now is refused outright...
+			assert_noop!(
+				Tnpos::leave(RuntimeOrigin::signed(withheld)),
+				Error::<Test>::PoolClosedForTheDraw
+			);
+			// ...and a member who left while it was still open is punished all the same.
+			assert_ok!(Tnpos::do_leave(withheld));
 			assert_ok!(Tnpos::force_new_era(RuntimeOrigin::root()));
 
 			Tnpos::on_idle(System::block_number(), Weight::MAX);
@@ -1733,4 +1739,42 @@ mod session_report_weight {
 			assert!(charged_for(1_000).all_gt(charged_for(0)));
 		});
 	}
+}
+
+/// Once the commit half closes the seed starts to be seen, so who can be drawn is fixed until
+/// the era turns. Otherwise a member with several places in a stratum could withdraw or add
+/// them after the seed is known until the draw landed on theirs.
+#[test]
+fn the_pool_is_closed_while_the_seed_is_revealed() {
+	new_test_ext().execute_with(|| {
+		let carol: AccountId = 3;
+		join_pool(ALICE);
+		for who in [BOB, carol] {
+			set_perwerde(who, 1_000);
+			ensure_has_keys(who);
+		}
+
+		// A round with nothing committed draws nothing, so it leaves the pool open.
+		advance_to_reveal_window();
+		assert_ok!(Tnpos::join(RuntimeOrigin::signed(BOB), StratumId::Perwerde));
+
+		// The next round is building a seed: once its commit half closes, nobody moves.
+		run_to_block(EraStart::<Test>::get() + EraLength::get());
+		assert_ok!(Tnpos::commit_seed(RuntimeOrigin::signed(ALICE), blake2_256(&[1u8; 32])));
+		advance_to_reveal_window();
+		set_perwerde(carol, 1_000);
+		assert_noop!(
+			Tnpos::join(RuntimeOrigin::signed(carol), StratumId::Perwerde),
+			Error::<Test>::PoolClosedForTheDraw
+		);
+		assert_noop!(Tnpos::leave(RuntimeOrigin::signed(BOB)), Error::<Test>::PoolClosedForTheDraw);
+		assert_noop!(
+			Tnpos::switch_stratum(RuntimeOrigin::signed(ALICE), StratumId::Stake),
+			Error::<Test>::PoolClosedForTheDraw
+		);
+
+		// The era turns, and the pool opens again for the next round's commit half.
+		run_to_block(EraStart::<Test>::get() + EraLength::get());
+		assert_ok!(Tnpos::leave(RuntimeOrigin::signed(BOB)));
+	});
 }

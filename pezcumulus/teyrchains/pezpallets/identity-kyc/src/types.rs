@@ -243,6 +243,44 @@ impl<AccountId> OnCitizenshipGranted<AccountId> for () {
 	fn on_citizenship_granted(_who: &AccountId) {}
 }
 
+/// Called when a citizen leaves of their own accord.
+///
+/// Leaving ends the same standing a revocation ends -- the trust score, the seat in the house
+/// or on the court, the dormancy flag -- and a pallet that cleans up after `revoke_citizenship`
+/// has to clean up after this too. It is a separate hook because one thing must not happen:
+/// the voucher is charged for a fraud, and nobody who leaves has been found to be one.
+pub trait OnCitizenshipRenounced<AccountId> {
+	fn on_citizenship_renounced(who: &AccountId);
+}
+
+impl<AccountId> OnCitizenshipRenounced<AccountId> for () {
+	fn on_citizenship_renounced(_who: &AccountId) {}
+}
+
+impl<AccountId, A, B> OnCitizenshipRenounced<AccountId> for (A, B)
+where
+	A: OnCitizenshipRenounced<AccountId>,
+	B: OnCitizenshipRenounced<AccountId>,
+{
+	fn on_citizenship_renounced(who: &AccountId) {
+		A::on_citizenship_renounced(who);
+		B::on_citizenship_renounced(who);
+	}
+}
+
+impl<AccountId, A, B, C> OnCitizenshipRenounced<AccountId> for (A, B, C)
+where
+	A: OnCitizenshipRenounced<AccountId>,
+	B: OnCitizenshipRenounced<AccountId>,
+	C: OnCitizenshipRenounced<AccountId>,
+{
+	fn on_citizenship_renounced(who: &AccountId) {
+		A::on_citizenship_renounced(who);
+		B::on_citizenship_renounced(who);
+		C::on_citizenship_renounced(who);
+	}
+}
+
 /// No-op implementation for when no hook is needed
 impl<AccountId> OnCitizenshipRevoked<AccountId> for () {
 	fn on_citizenship_revoked(_who: &AccountId) {}

@@ -36,7 +36,9 @@ parameter_types! {
 	/// `ensure_bridge_integrity` compares this with the runtime and goes red until they do.
 	pub BlockWeightsForAsyncBacking: limits::BlockWeights = block_weights_for_async_backing(
 		Weight::from_parts(WEIGHT_REF_TIME_PER_NANOS.saturating_mul(829_620), 3_144),
-		Weight::from_parts(WEIGHT_REF_TIME_PER_NANOS.saturating_mul(249_177), 474),
+		// The runtime adds the duqat verification cost to its measured base, and so does this.
+		Weight::from_parts(WEIGHT_REF_TIME_PER_NANOS.saturating_mul(249_177), 474)
+			.saturating_add(pezsp_runtime::DUQAT_SIGNATURE_EXTRA_WEIGHT),
 	);
 }
 
@@ -119,11 +121,11 @@ pezframe_support::parameter_types! {
 
 	/// Transaction fee that is paid at the Zagros BridgeHub for delivering single inbound message.
 	/// (calculated by test `BridgeHubZagros::can_calculate_fee_for_standalone_message_delivery_transaction` + `33%`)
-	pub const BridgeHubZagrosBaseDeliveryFeeInWnds: u128 = 296_678_607;
+	pub const BridgeHubZagrosBaseDeliveryFeeInWnds: u128 = 298_645_599;
 
 	/// Transaction fee that is paid at the Zagros BridgeHub for delivering single outbound message confirmation.
 	/// (calculated by test `BridgeHubZagros::can_calculate_fee_for_standalone_message_confirmation_transaction` + `33%`)
-	pub const BridgeHubZagrosBaseConfirmationFeeInWnds: u128 = 55_545_699;
+	pub const BridgeHubZagrosBaseConfirmationFeeInWnds: u128 = 57_512_690;
 }
 
 /// Wrapper over `BridgeHubZagros`'s `RuntimeCall` that can be used without a runtime.

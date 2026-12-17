@@ -224,7 +224,8 @@ parameter_types! {
 	pub RuntimeBlockWeights: BlockWeights = BlockWeights::builder()
 		.base_block(BlockExecutionWeight::get())
 		.for_class(DispatchClass::all(), |weights| {
-			weights.base_extrinsic = ExtrinsicBaseWeight::get();
+			weights.base_extrinsic =
+				ExtrinsicBaseWeight::get().saturating_add(pezsp_runtime::DUQAT_SIGNATURE_EXTRA_WEIGHT);
 		})
 		.for_class(DispatchClass::Normal, |weights| {
 			weights.max_total = Some(NORMAL_DISPATCH_RATIO * MAXIMUM_BLOCK_WEIGHT);
@@ -650,22 +651,78 @@ impl InstanceFilter<RuntimeCall> for ProxyType {
 	fn filter(&self, c: &RuntimeCall) -> bool {
 		match self {
 			ProxyType::Any => true,
-			ProxyType::NonTransfer => !matches!(
-				c,
-				RuntimeCall::Balances { .. } |
-				// `request_judgement` puts up a deposit to transfer to a registrar
-				RuntimeCall::Identity(pezpallet_identity::Call::request_judgement { .. }) |
-				// This filter names what a delegate may *not* do, so every pallet added to
-				// the runtime is granted to every existing NonTransfer proxy unless it is
-				// named here. These two reserve the principal's balance.
-				RuntimeCall::Referenda(pezpallet_referenda::Call::submit { .. }) |
-				RuntimeCall::Referenda(
-					pezpallet_referenda::Call::place_decision_deposit { .. }
-				) |
-				// Names are bought, sold and pointed at accounts and sites: a delegate that
-				// may not move funds may not move a name, or redirect where payments to it go.
-				RuntimeCall::Navnisan { .. }
-			),
+			// An allowlist. It used to name what a delegate may *not* do, so every pallet added
+			// to the runtime reached every NonTransfer proxy unless somebody remembered to
+			// exclude it -- and `Vesting::vested_transfer` was never named, which let a delegate
+			// move the principal's balance to itself. Recovery, Assets, Nfts and Society were
+			// open the same way. A new pallet is now closed to delegates until it is listed.
+			ProxyType::NonTransfer => {
+				matches!(
+					c,
+					RuntimeCall::System(..) |
+					RuntimeCall::Session(..) |
+					RuntimeCall::CollatorSelection(..) |
+					RuntimeCall::Utility(..) |
+					RuntimeCall::Multisig(..) |
+					RuntimeCall::Proxy(..) |
+					// Unlocking what has vested is the principal's own money staying put;
+					// `vested_transfer` and `force_*` are not listed.
+					RuntimeCall::Vesting(
+						pezpallet_vesting::Call::vest { .. } |
+							pezpallet_vesting::Call::vest_other { .. } |
+							pezpallet_vesting::Call::merge_schedules { .. }
+					) |
+					RuntimeCall::Council(..) |
+					RuntimeCall::Diwan(..) |
+					RuntimeCall::Parliament(..) |
+					RuntimeCall::Perwerde(..) |
+					RuntimeCall::Messaging(..) |
+					RuntimeCall::Referral(..) |
+					RuntimeCall::Tiki(..) |
+					RuntimeCall::Trust(..) |
+					RuntimeCall::Tnpos(..) |
+					RuntimeCall::PezRewards(..) |
+					RuntimeCall::Preimage(..)
+				) || match c {
+					// `request_judgement` puts up a deposit to transfer to a registrar.
+					RuntimeCall::Identity(call) => {
+						!matches!(call, pezpallet_identity::Call::request_judgement { .. })
+					},
+					// Leaving the register cannot be undone by the principal; it is theirs to do.
+					RuntimeCall::IdentityKyc(call) => {
+						!matches!(call, pezpallet_identity_kyc::Call::renounce_citizenship { .. })
+					},
+					// These two reserve the principal's balance.
+					RuntimeCall::Referenda(call) => !matches!(
+						call,
+						pezpallet_referenda::Call::submit { .. }
+							| pezpallet_referenda::Call::place_decision_deposit { .. }
+					),
+					// The state's purse: an officer's delegate may not spend it in their name.
+					RuntimeCall::Welati(call) => !matches!(
+						call,
+						pezpallet_welati::Call::spend_budget { .. }
+							| pezpallet_welati::Call::set_emission_rate { .. }
+							| pezpallet_welati::Call::propose_airdrop { .. }
+							| pezpallet_welati::Call::approve_airdrop { .. }
+							| pezpallet_welati::Call::pay_airdrop { .. }
+							| pezpallet_welati::Call::cancel_airdrop { .. }
+							| pezpallet_welati::Call::propose_presale { .. }
+							| pezpallet_welati::Call::execute_presale { .. }
+							| pezpallet_welati::Call::cancel_presale { .. }
+					),
+					// Proving a stake is the principal's own record. Registering as a noter puts
+					// up a slashable bond, and a delegate's false report would be slashed from it.
+					RuntimeCall::StakingScore(call) => matches!(
+						call,
+						pezpallet_staking_score::Call::start_score_tracking { .. }
+							| pezpallet_staking_score::Call::prove_stake { .. }
+					),
+					// Balances, Recovery (a delegate could name itself a recovery friend), Assets,
+					// Nfts, Society, Navnisan (names carry payments), XCM and the rest: closed.
+					_ => false,
+				}
+			},
 			ProxyType::CancelProxy => matches!(
 				c,
 				RuntimeCall::Proxy(pezpallet_proxy::Call::reject_announcement { .. })
