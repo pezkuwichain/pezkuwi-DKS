@@ -686,14 +686,24 @@ impl InstanceFilter<RuntimeCall> for ProxyType {
 					RuntimeCall::PezRewards(..) |
 					RuntimeCall::Preimage(..)
 				) || match c {
-					// `request_judgement` puts up a deposit to transfer to a registrar. A sub-account
-					// is backed by the principal's deposit and `quit_sub` pays that deposit to the
-					// sub, so a delegate naming its own accounts as subs drew the principal down.
-					RuntimeCall::Identity(call) => !matches!(
+					// Keeping the principal's own record. Not listed: `request_judgement`, which puts
+					// up a deposit to transfer to a registrar; `set_subs` and `add_sub`, because a
+					// sub-account is backed by the principal's deposit and `quit_sub` pays it to the
+					// sub, so a delegate naming its own accounts drew the principal down; and the
+					// registrar calls, of which `set_account_id` would send the fees elsewhere.
+					RuntimeCall::Identity(call) => matches!(
 						call,
-						pezpallet_identity::Call::request_judgement { .. }
-							| pezpallet_identity::Call::set_subs { .. }
-							| pezpallet_identity::Call::add_sub { .. }
+						pezpallet_identity::Call::set_identity { .. }
+							| pezpallet_identity::Call::clear_identity { .. }
+							| pezpallet_identity::Call::cancel_request { .. }
+							| pezpallet_identity::Call::rename_sub { .. }
+							| pezpallet_identity::Call::remove_sub { .. }
+							| pezpallet_identity::Call::quit_sub { .. }
+							| pezpallet_identity::Call::accept_username { .. }
+							| pezpallet_identity::Call::remove_expired_approval { .. }
+							| pezpallet_identity::Call::set_primary_username { .. }
+							| pezpallet_identity::Call::unbind_username { .. }
+							| pezpallet_identity::Call::remove_username { .. }
 					),
 					// Leaving the register cannot be undone by the principal; it is theirs to do.
 					RuntimeCall::IdentityKyc(call) => {

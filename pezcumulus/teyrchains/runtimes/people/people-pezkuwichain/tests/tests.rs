@@ -1029,6 +1029,10 @@ mod a_non_transfer_proxy_moves_nothing {
 				sub: bob().into(),
 				data: pezpallet_identity::Data::None,
 			}),
+			RuntimeCall::Identity(pezpallet_identity::Call::set_account_id {
+				index: 0,
+				new: bob().into(),
+			}),
 			RuntimeCall::Welati(pezpallet_welati::Call::spend_budget {
 				beneficiary: bob(),
 				amount: 1,
