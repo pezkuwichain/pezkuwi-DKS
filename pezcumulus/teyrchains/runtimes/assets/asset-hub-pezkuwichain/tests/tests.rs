@@ -3143,3 +3143,129 @@ mod eras_follow_the_committee {
 		});
 	}
 }
+
+mod a_non_transfer_proxy_moves_nothing {
+	use super::*;
+	use asset_hub_pezkuwichain_runtime::{Proxy, ProxyType};
+	use pezframe_support::traits::InstanceFilter;
+
+	fn alice() -> AccountId {
+		AccountId::from([1u8; 32])
+	}
+	fn bob() -> AccountId {
+		AccountId::from([2u8; 32])
+	}
+
+	#[test]
+	fn value_moving_calls_are_refused() {
+		let xcm: Xcm<RuntimeCall> = Xcm(vec![]);
+		let calls = vec![
+			RuntimeCall::Balances(pezpallet_balances::Call::transfer_keep_alive {
+				dest: bob().into(),
+				value: 1,
+			}),
+			RuntimeCall::PezkuwiXcm(pezpallet_xcm::Call::execute {
+				message: Box::new(VersionedXcm::from(xcm)),
+				max_weight: Weight::zero(),
+			}),
+			RuntimeCall::ForeignAssets(pezpallet_assets::Call::transfer_keep_alive {
+				id: Location::parent().into(),
+				target: bob().into(),
+				amount: 1,
+			}),
+			RuntimeCall::PoolAssets(pezpallet_assets::Call::transfer_keep_alive {
+				id: 1u32.into(),
+				target: bob().into(),
+				amount: 1,
+			}),
+			RuntimeCall::AssetConversion(
+				pezpallet_asset_conversion::Call::swap_exact_tokens_for_tokens {
+					path: vec![],
+					amount_in: 1,
+					amount_out_min: 1,
+					send_to: bob(),
+					keep_alive: true,
+				},
+			),
+			RuntimeCall::Staking(pezpallet_staking_async::Call::set_payee {
+				payee: pezpallet_staking_async::RewardDestination::Account(bob()),
+			}),
+			RuntimeCall::Staking(pezpallet_staking_async::Call::bond {
+				value: 1,
+				payee: pezpallet_staking_async::RewardDestination::Account(bob()),
+			}),
+			RuntimeCall::NominationPools(pezpallet_nomination_pools::Call::join {
+				amount: 1,
+				pool_id: 1,
+			}),
+			RuntimeCall::Referenda(pezpallet_referenda::Call::place_decision_deposit { index: 0 }),
+		];
+		for call in calls {
+			assert!(!ProxyType::NonTransfer.filter(&call), "a delegate could make {call:?}");
+		}
+	}
+
+	#[test]
+	fn the_principals_own_business_is_allowed() {
+		let calls = vec![
+			RuntimeCall::System(pezframe_system::Call::remark { remark: vec![] }),
+			RuntimeCall::Staking(pezpallet_staking_async::Call::set_payee {
+				payee: pezpallet_staking_async::RewardDestination::Staked,
+			}),
+			RuntimeCall::Staking(pezpallet_staking_async::Call::chill {}),
+			RuntimeCall::NominationPools(pezpallet_nomination_pools::Call::claim_payout {}),
+		];
+		for call in calls {
+			assert!(ProxyType::NonTransfer.filter(&call), "a delegate could not make {call:?}");
+		}
+	}
+
+	// The audit's proof of the theft, end to end: the delegate's XCM program is refused and
+	// the principal's balance stays where it was.
+	#[test]
+	fn an_xcm_program_cannot_carry_the_principals_hez_away() {
+		ExtBuilder::<Runtime>::default()
+			.with_balances(vec![(alice(), 1_000 * UNITS), (bob(), 10 * UNITS)])
+			.build()
+			.execute_with(|| {
+				pezframe_system::Pezpallet::<Runtime>::set_block_number(1);
+				assert_ok!(Proxy::add_proxy(
+					RuntimeOrigin::signed(alice()),
+					bob().into(),
+					ProxyType::NonTransfer,
+					0
+				));
+				let msg: Xcm<RuntimeCall> = Xcm(vec![
+					WithdrawAsset((Parent, 900 * UNITS).into()),
+					DepositAsset {
+						assets: AllCounted(1).into(),
+						beneficiary: AccountId32 { network: None, id: bob().into() }.into(),
+					},
+				]);
+				let call = RuntimeCall::PezkuwiXcm(pezpallet_xcm::Call::execute {
+					message: Box::new(VersionedXcm::from(msg)),
+					max_weight: Weight::from_parts(100_000_000_000, 1_000_000),
+				});
+				let alice_before = Balances::free_balance(alice());
+				let bob_before = Balances::free_balance(bob());
+				assert_ok!(Proxy::proxy(
+					RuntimeOrigin::signed(bob()),
+					alice().into(),
+					None,
+					Box::new(call)
+				));
+				let refused =
+					pezframe_system::Pezpallet::<Runtime>::events().into_iter().any(|r| {
+						matches!(
+							r.event,
+							RuntimeEvent::Proxy(pezpallet_proxy::Event::ProxyExecuted {
+								result: Err(_)
+							})
+						)
+					});
+				assert!(refused, "the proxied XCM program was not refused");
+				assert_eq!(Balances::free_balance(alice()), alice_before);
+				assert_eq!(Balances::free_balance(bob()), bob_before);
+			});
+	}
+}

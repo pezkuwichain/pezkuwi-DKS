@@ -727,14 +727,52 @@ impl InstanceFilter<RuntimeCall> for ProxyType {
 	fn filter(&self, c: &RuntimeCall) -> bool {
 		match self {
 			ProxyType::Any => true,
-			ProxyType::NonTransfer => !matches!(
-				c,
-				RuntimeCall::Balances { .. }
-					| RuntimeCall::Assets { .. }
-					| RuntimeCall::NftFractionalization { .. }
-					| RuntimeCall::Nfts { .. }
-					| RuntimeCall::Uniques { .. }
-			),
+			// An allowlist, as on People. The deny-list it replaces named five pallets and left
+			// every value-moving pallet added since open to the delegate: `PezkuwiXcm::execute`
+			// withdrew the principal's HEZ and deposited it to the delegate, and foreign and
+			// pool assets, swaps with a `send_to`, contract calls with a value and a staking
+			// payee were reachable too. A pallet added to the runtime is now closed to
+			// delegates until it is listed here.
+			ProxyType::NonTransfer => {
+				matches!(
+					c,
+					RuntimeCall::System(..) |
+						RuntimeCall::Utility(..) |
+						RuntimeCall::Multisig(..) |
+						RuntimeCall::Proxy(..) |
+						RuntimeCall::Scheduler(..) |
+						RuntimeCall::Preimage(..) |
+						RuntimeCall::Session(..) |
+						RuntimeCall::CollatorSelection(..) |
+						RuntimeCall::ConvictionVoting(..) |
+						RuntimeCall::VoterList(..) |
+						// Leaving a pool and collecting what it owes the principal; joining,
+						// creating or running a pool can hand its rewards to another account.
+						RuntimeCall::NominationPools(
+							pezpallet_nomination_pools::Call::claim_payout { .. } |
+								pezpallet_nomination_pools::Call::unbond { .. } |
+								pezpallet_nomination_pools::Call::pool_withdraw_unbonded { .. } |
+								pezpallet_nomination_pools::Call::withdraw_unbonded { .. }
+						)
+				) || match c {
+					// These two reserve the principal's balance.
+					RuntimeCall::Referenda(call) => !matches!(
+						call,
+						pezpallet_referenda::Call::submit { .. }
+							| pezpallet_referenda::Call::place_decision_deposit { .. }
+					),
+					// Staking stays with the principal's stash, except where it is paid: a
+					// delegate may not name another account as the payee.
+					RuntimeCall::Staking(call) => match call {
+						pezpallet_staking_async::Call::bond { payee, .. }
+						| pezpallet_staking_async::Call::set_payee { payee } => {
+							!matches!(payee, pezpallet_staking_async::RewardDestination::Account(_))
+						},
+						_ => true,
+					},
+					_ => false,
+				}
+			},
 			ProxyType::CancelProxy => matches!(
 				c,
 				RuntimeCall::Proxy(pezpallet_proxy::Call::reject_announcement { .. })
