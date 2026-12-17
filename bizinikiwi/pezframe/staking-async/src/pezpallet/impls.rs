@@ -52,7 +52,8 @@ use pezsp_runtime::{
 };
 use pezsp_staking::{
 	currency_to_vote::CurrencyToVote,
-	EraIndex, OnStakingUpdate, Page, SessionIndex, Stake, StakerRewardCalculator,
+	EraIndex, OnStakingUpdate, Page, PagedExposureMetadata, SessionIndex, Stake,
+	StakerRewardCalculator,
 	StakingAccount::{self, Controller, Stash},
 	StakingInterface,
 };
@@ -1402,6 +1403,45 @@ impl<T: Config> ElectionDataProvider for Pezpallet<T> {
 	}
 }
 
+impl<T: Config> Pezpallet<T> {
+	/// The era and exposure to charge an offender that has none in `offence_era`.
+	///
+	/// First the era before, if it is still reportable: the relay reports a session after it
+	/// ends, and a session that ended just after this chain moved to a new era is booked to
+	/// that era, where the outgoing validators have no exposure -- their exposure, nominators
+	/// included, is in the era before. Failing that, what the offender still has bonded,
+	/// unbonding included, as its own stake alone (`UnexposedOffenderStake`): an account that
+	/// validated without being elected here answers with what it holds. `None` only when it
+	/// holds nothing.
+	pub(crate) fn exposure_of_unexposed_offender(
+		offence_era: EraIndex,
+		oldest_reportable_offence_era: EraIndex,
+		offender: &T::AccountId,
+	) -> Option<(EraIndex, PagedExposureMetadata<BalanceOf<T>>)> {
+		if let Some(previous) =
+			offence_era.checked_sub(1).filter(|e| *e >= oldest_reportable_offence_era)
+		{
+			if let Some(overview) = <ErasStakersOverview<T>>::get(&previous, offender) {
+				return Some((previous, overview));
+			}
+		}
+		let ledger = StakingLedger::<T>::get(StakingAccount::Stash(offender.clone())).ok()?;
+		if ledger.total.is_zero() {
+			return None;
+		}
+		UnexposedOffenderStake::<T>::insert(offence_era, offender, ledger.total);
+		Some((
+			offence_era,
+			PagedExposureMetadata {
+				total: ledger.total,
+				own: ledger.total,
+				nominator_count: 0,
+				page_count: 0,
+			},
+		))
+	}
+}
+
 impl<T: Config> rc_client::AHStakingInterface for Pezpallet<T> {
 	type AccountId = T::AccountId;
 	type MaxValidatorSet = T::MaxValidatorSet;
@@ -1452,7 +1492,10 @@ impl<T: Config> rc_client::AHStakingInterface for Pezpallet<T> {
 		offences: Vec<rc_client::Offence<T::AccountId>>,
 	) -> Weight {
 		log!(debug, "🦹 on_new_offences: {:?}", offences);
-		let weight = T::WeightInfo::rc_on_offence(offences.len() as u32);
+		// Plus, per offender, what `exposure_of_unexposed_offender` may read and write.
+		let weight = T::WeightInfo::rc_on_offence(offences.len() as u32).saturating_add(
+			T::DbWeight::get().reads_writes(4, 1).saturating_mul(offences.len() as u64),
+		);
 
 		// Find the era to which offence belongs.
 		let Some(active_era) = ActiveEra::<T>::get() else {
@@ -1511,18 +1554,27 @@ impl<T: Config> rc_client::AHStakingInterface for Pezpallet<T> {
 				// will emit an event for each validator in the report.
 				continue;
 			}
-			let Some(exposure_overview) = <ErasStakersOverview<T>>::get(&offence_era, &validator)
-			else {
-				// defensive: this implies offence is for a discarded era, and should already be
-				// filtered out.
-				log!(
-					warn,
-					"🦹 on_offence: no exposure found for {:?} in era {}; ignoring offence",
-					validator,
-					offence_era
-				);
-				continue;
-			};
+			let (offence_era, exposure_overview) =
+				match <ErasStakersOverview<T>>::get(&offence_era, &validator) {
+					Some(overview) => (offence_era, overview),
+					None => match Self::exposure_of_unexposed_offender(
+						offence_era,
+						oldest_reportable_offence_era,
+						&validator,
+					) {
+						Some(found) => found,
+						None => {
+							log!(
+								warn,
+								"🦹 on_offence: {:?} has no exposure in era {} and nothing \
+								 bonded; ignoring offence",
+								validator,
+								offence_era
+							);
+							continue;
+						},
+					},
+				};
 
 			Self::deposit_event(Event::<T>::OffenceReported {
 				validator: validator.clone(),

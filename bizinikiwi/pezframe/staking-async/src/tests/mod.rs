@@ -48,6 +48,7 @@ mod nominators_no_slashing;
 mod payout_stakers;
 mod slashing;
 mod try_state;
+mod unexposed_offender;
 mod validator_incentive;
 
 #[test]

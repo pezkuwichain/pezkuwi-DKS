@@ -43,7 +43,8 @@
 use crate::{
 	asset, log, session_rotation::Eras, BalanceOf, Config, ErasStakersOverview,
 	NegativeImbalanceOf, OffenceQueue, OffenceQueueEras, PagedExposure, Perbill, Pezpallet,
-	ProcessingOffence, SlashRewardFraction, UnappliedSlash, UnappliedSlashes, WeightInfo,
+	ProcessingOffence, SlashRewardFraction, UnappliedSlash, UnappliedSlashes,
+	UnexposedOffenderStake, WeightInfo,
 };
 use alloc::{vec, vec::Vec};
 use codec::{Decode, Encode, MaxEncodedLen};
@@ -175,6 +176,24 @@ fn next_offence<T: Config>() -> Option<(EraIndex, T::AccountId, OffenceRecord<T:
 	next_offence.map(|(v, o)| (oldest_era, v, o))
 }
 
+/// The own-stake exposure `on_new_offences` recorded for an offender that had none in
+/// `offence_era`, taken out of storage as the offence is processed.
+fn unexposed_offender_exposure<T: Config>(
+	offence_era: EraIndex,
+	offender: &T::AccountId,
+) -> Option<PagedExposure<T::AccountId, BalanceOf<T>>> {
+	let own = UnexposedOffenderStake::<T>::take(offence_era, offender)?;
+	Some(PagedExposure {
+		exposure_metadata: pezsp_staking::PagedExposureMetadata {
+			total: own,
+			own,
+			nominator_count: 0,
+			page_count: 0,
+		},
+		exposure_page: Default::default(),
+	})
+}
+
 /// Infallible function to process an offence.
 pub(crate) fn process_offence<T: Config>() -> Weight {
 	// We do manual weight tracking for early-returns, and use benchmarks for the final two
@@ -203,6 +222,7 @@ pub(crate) fn process_offence<T: Config>() -> Weight {
 	add_db_reads_writes(2, 0);
 	let Some(exposure) =
 		Eras::<T>::get_paged_exposure(offence_era, &offender, offence_record.exposure_page)
+			.or_else(|| unexposed_offender_exposure::<T>(offence_era, &offender))
 	else {
 		// this can only happen if the offence was valid at the time of reporting but became too old
 		// at the time of computing and should be discarded.
@@ -352,7 +372,11 @@ pub(crate) fn process_offence_validator_only<T: Config>() -> Weight {
 	let reward_proportion = SlashRewardFraction::<T>::get();
 
 	add_db_reads_writes(2, 0);
-	let Some(validator_exposure) = <ErasStakersOverview<T>>::get(&offence_era, &offender) else {
+	let Some(validator_exposure) =
+		<ErasStakersOverview<T>>::get(&offence_era, &offender).or_else(|| {
+			unexposed_offender_exposure::<T>(offence_era, &offender).map(|e| e.exposure_metadata)
+		})
+	else {
 		// this can only happen if the offence was valid at the time of reporting but became too old
 		// at the time of computing and should be discarded.
 		return incomplete_consumed_weight;
