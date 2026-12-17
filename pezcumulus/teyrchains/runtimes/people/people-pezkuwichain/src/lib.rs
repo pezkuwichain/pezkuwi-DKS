@@ -686,10 +686,15 @@ impl InstanceFilter<RuntimeCall> for ProxyType {
 					RuntimeCall::PezRewards(..) |
 					RuntimeCall::Preimage(..)
 				) || match c {
-					// `request_judgement` puts up a deposit to transfer to a registrar.
-					RuntimeCall::Identity(call) => {
-						!matches!(call, pezpallet_identity::Call::request_judgement { .. })
-					},
+					// `request_judgement` puts up a deposit to transfer to a registrar. A sub-account
+					// is backed by the principal's deposit and `quit_sub` pays that deposit to the
+					// sub, so a delegate naming its own accounts as subs drew the principal down.
+					RuntimeCall::Identity(call) => !matches!(
+						call,
+						pezpallet_identity::Call::request_judgement { .. }
+							| pezpallet_identity::Call::set_subs { .. }
+							| pezpallet_identity::Call::add_sub { .. }
+					),
 					// Leaving the register cannot be undone by the principal; it is theirs to do.
 					RuntimeCall::IdentityKyc(call) => {
 						!matches!(call, pezpallet_identity_kyc::Call::renounce_citizenship { .. })

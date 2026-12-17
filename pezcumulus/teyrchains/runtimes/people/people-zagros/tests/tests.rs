@@ -983,6 +983,11 @@ mod a_non_transfer_proxy_moves_nothing {
 				friend_groups: vec![],
 			}),
 			RuntimeCall::Society(pezpallet_society::Call::bid { value: 1 }),
+			RuntimeCall::Identity(pezpallet_identity::Call::set_subs { subs: vec![] }),
+			RuntimeCall::Identity(pezpallet_identity::Call::add_sub {
+				sub: bob().into(),
+				data: pezpallet_identity::Data::None,
+			}),
 			RuntimeCall::Welati(pezpallet_welati::Call::spend_budget {
 				beneficiary: bob(),
 				amount: 1,
