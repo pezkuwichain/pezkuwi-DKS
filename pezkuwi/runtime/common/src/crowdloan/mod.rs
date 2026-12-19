@@ -170,6 +170,17 @@ pub struct FundInfo<AccountId, Balance, BlockNumber, LeasePeriod> {
 	pub fund_index: FundIndex,
 }
 
+/// What the `contribute` benchmark leaves out: it signs with ed25519, and a duqat signature costs
+/// [`pezsp_runtime::DUQAT_SIGNATURE_EXTRA_WEIGHT`] more to check. Charged whenever a signature is
+/// given, since a failing one does the same work (audit 2026-12-17, CRYPTO-2).
+pub fn signature_surcharge(signature: &Option<MultiSignature>) -> Weight {
+	if signature.is_some() {
+		pezsp_runtime::DUQAT_SIGNATURE_EXTRA_WEIGHT
+	} else {
+		Weight::zero()
+	}
+}
+
 #[pezframe_support::pezpallet]
 pub mod pezpallet {
 	use super::*;
@@ -443,7 +454,7 @@ pub mod pezpallet {
 		/// Contribute to a crowd sale. This will transfer some balance over to fund a teyrchain
 		/// slot. It will be withdrawable when the crowdloan has ended and the funds are unused.
 		#[pezpallet::call_index(1)]
-		#[pezpallet::weight(T::WeightInfo::contribute())]
+		#[pezpallet::weight(T::WeightInfo::contribute().saturating_add(signature_surcharge(signature)))]
 		pub fn contribute(
 			origin: OriginFor<T>,
 			#[pezpallet::compact] index: ParaId,
@@ -660,7 +671,7 @@ pub mod pezpallet {
 		/// a user over to fund a teyrchain slot. It will be withdrawable when the crowdloan has
 		/// ended and the funds are unused.
 		#[pezpallet::call_index(8)]
-		#[pezpallet::weight(T::WeightInfo::contribute())]
+		#[pezpallet::weight(T::WeightInfo::contribute().saturating_add(signature_surcharge(signature)))]
 		pub fn contribute_all(
 			origin: OriginFor<T>,
 			#[pezpallet::compact] index: ParaId,
@@ -1116,6 +1127,36 @@ mod tests {
 
 	fn last_event() -> RuntimeEvent {
 		System::events().pop().expect("RuntimeEvent expected").event
+	}
+
+	/// A signed contribution is charged for checking the slowest signature a fund may name.
+	#[test]
+	fn a_signed_contribution_pays_for_a_duqat_check() {
+		use pezframe_support::dispatch::GetDispatchInfo;
+		let sig = MultiSignature::Sr25519(pezsp_core::sr25519::Signature::from_raw([0u8; 64]));
+		let unsigned = crowdloan::Call::<Test>::contribute {
+			index: ParaId::from(0),
+			value: 1,
+			signature: None,
+		}
+		.get_dispatch_info()
+		.call_weight;
+		for call in [
+			crowdloan::Call::<Test>::contribute {
+				index: ParaId::from(0),
+				value: 1,
+				signature: Some(sig.clone()),
+			},
+			crowdloan::Call::<Test>::contribute_all {
+				index: ParaId::from(0),
+				signature: Some(sig.clone()),
+			},
+		] {
+			assert_eq!(
+				call.get_dispatch_info().call_weight,
+				unsigned.saturating_add(pezsp_runtime::DUQAT_SIGNATURE_EXTRA_WEIGHT)
+			);
+		}
 	}
 
 	#[test]
