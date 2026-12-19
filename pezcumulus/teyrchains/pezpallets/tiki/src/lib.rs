@@ -144,6 +144,19 @@ pub trait EarnedRoleGranter<AccountId, Role> {
 	/// Award `role` to `who`. Already holding it is not an error: the caller is reporting that
 	/// a threshold was crossed, and a count that crossed it keeps going up.
 	fn grant_earned(who: &AccountId, role: Role) -> pezsp_runtime::DispatchResult;
+
+	/// Take `role` back from `who` if they hold it as earned, because what earned it is no
+	/// longer there. Held any other way -- appointed, elected -- it is not the caller's to undo,
+	/// and not holding it is not an error.
+	fn withdraw_earned(_who: &AccountId, _role: Role) -> pezsp_runtime::DispatchResult {
+		Ok(())
+	}
+
+	/// Whether `who` holds `role` already, however it came to them -- so a caller can tell a
+	/// role it awarded from one it found in place.
+	fn holds(_who: &AccountId, _role: Role) -> bool {
+		false
+	}
 }
 
 /// For runtimes and mocks where nothing awards earned roles.
@@ -190,6 +203,15 @@ pub trait OnRoleRevoked<AccountId> {
 
 impl<AccountId> OnRoleRevoked<AccountId> for () {
 	fn on_role_revoked(_: &AccountId, _: Tiki) {}
+}
+
+impl<AccountId, A: OnRoleRevoked<AccountId>, B: OnRoleRevoked<AccountId>> OnRoleRevoked<AccountId>
+	for (A, B)
+{
+	fn on_role_revoked(who: &AccountId, tiki: Tiki) {
+		A::on_role_revoked(who, tiki);
+		B::on_role_revoked(who, tiki);
+	}
 }
 
 #[pezframe_support::pezpallet]
@@ -1760,6 +1782,19 @@ impl<T: Config> EarnedRoleGranter<T::AccountId, Tiki> for Pezpallet<T> {
 		Self::internal_grant_role(who, tiki)?;
 		RoleAssignmentTypeOf::<T>::insert(who, tiki, RoleAssignmentType::Earned);
 		Ok(())
+	}
+
+	fn withdraw_earned(who: &T::AccountId, tiki: Tiki) -> pezsp_runtime::DispatchResult {
+		if RoleAssignmentTypeOf::<T>::get(who, tiki) != Some(RoleAssignmentType::Earned)
+			|| !Self::has_tiki(who, &tiki)
+		{
+			return Ok(());
+		}
+		Self::internal_revoke_role(who, tiki)
+	}
+
+	fn holds(who: &T::AccountId, tiki: Tiki) -> bool {
+		Self::has_tiki(who, &tiki)
 	}
 }
 

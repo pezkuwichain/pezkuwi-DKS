@@ -411,6 +411,23 @@ pub mod pezpallet {
 	pub type ReferrerStatsStorage<T: Config> =
 		StorageMap<_, Blake2_128Concat, T::AccountId, ReferrerStats, ValueQuery>;
 
+	/// The roles this pallet awarded for a count, and so may take back when the count falls.
+	///
+	/// The same title can reach an account another way -- an exam, an appointment -- and that
+	/// one is not the count's to undo. Written only when the role was not already held, and
+	/// cleared whenever the role leaves (`OnRoleRevoked`). Roles awarded before this was kept
+	/// have no entry and are not taken back; mainnet starts from genesis with none.
+	#[pezpallet::storage]
+	pub type RolesFromCount<T: Config> = StorageDoubleMap<
+		_,
+		Blake2_128Concat,
+		T::AccountId,
+		Blake2_128Concat,
+		pezpallet_tiki::Tiki,
+		(),
+		OptionQuery,
+	>;
+
 	#[derive(Encode, Decode, Clone, Eq, PartialEq, Debug, TypeInfo, MaxEncodedLen)]
 	pub struct ReferralInfo<T: Config> {
 		pub referrer: T::AccountId,
@@ -648,6 +665,9 @@ pub mod pezpallet {
 					total_revoked: updated_stats.revoked_referrals,
 				});
 
+				// A revoked account no longer counts toward a role, as it no longer counts.
+				Self::withdraw_unbacked_roles(&referrer);
+
 				// Notify trust pallet that referrer's score component changed
 				T::TrustScoreUpdater::on_score_component_changed(&referrer);
 			}
@@ -660,7 +680,9 @@ pub mod pezpallet {
 	/// nothing here: the voucher kept the count, and because a citizen who has left can no
 	/// longer be revoked, a voucher whose accounts left before anyone looked could never be
 	/// charged for them either. Taking the count back removes what such accounts were worth
-	/// without punishing anyone for an honest departure. Roles already earned stay earned.
+	/// without punishing anyone for an honest departure. A role the count no longer reaches
+	/// goes with it (audit 2026-12-17, REG-3): otherwise a voucher could hold enough accounts at
+	/// once to cross a threshold, collect the role, and have every one of them leave.
 	impl<T: Config> pezpallet_identity_kyc::types::OnCitizenshipRenounced<T::AccountId>
 		for Pezpallet<T>
 	{
@@ -676,6 +698,7 @@ pub mod pezpallet {
 			ReferrerStatsStorage::<T>::mutate(&referrer, |stats| {
 				stats.total_referrals = stats.total_referrals.saturating_sub(1);
 			});
+			Self::withdraw_unbacked_roles(&referrer);
 			T::TrustScoreUpdater::on_score_component_changed(&referrer);
 		}
 	}
@@ -707,6 +730,8 @@ pub mod pezpallet {
 					stats.penalty_score =
 						stats.penalty_score.saturating_sub(penalty_per_revocation);
 				});
+				// What the revocation took back, the restoration gives back.
+				Self::award_earned_roles(&referrer);
 				T::TrustScoreUpdater::on_score_component_changed(&referrer);
 			}
 		}
@@ -806,22 +831,66 @@ pub mod pezpallet {
 		fn award_earned_roles(who: &T::AccountId) {
 			use pezpallet_tiki::EarnedRoleGranter;
 
-			let stats = ReferrerStatsStorage::<T>::get(who);
-			let brought_in = stats.total_referrals.saturating_sub(stats.revoked_referrals);
-
-			for (threshold, tiki) in [
-				(T::CommunityModeratorThreshold::get(), pezpallet_tiki::Tiki::ModeratorêCivakê),
-				(T::AssociationHeadThreshold::get(), pezpallet_tiki::Tiki::SerokêKomele),
-			] {
+			let brought_in = Self::brought_in(who);
+			for (threshold, tiki) in Self::earned_roles() {
 				if threshold > 0 && brought_in >= threshold {
-					if let Err(e) = T::EarnedRoles::grant_earned(who, tiki) {
-						log::warn!(
+					let held = T::EarnedRoles::holds(who, tiki);
+					match T::EarnedRoles::grant_earned(who, tiki) {
+						Ok(()) if !held => RolesFromCount::<T>::insert(who, tiki, ()),
+						Ok(()) => {},
+						Err(e) => log::warn!(
 							target: "referral",
 							"could not award an earned role to {who:?}: {e:?}"
+						),
+					}
+				}
+			}
+		}
+	}
+
+	impl<T: Config> Pezpallet<T> {
+		/// The citizens `who` brought in who still count: neither left nor revoked.
+		fn brought_in(who: &T::AccountId) -> u32 {
+			let stats = ReferrerStatsStorage::<T>::get(who);
+			stats.total_referrals.saturating_sub(stats.revoked_referrals)
+		}
+
+		/// The roles a voucher's count earns, and the count each needs.
+		fn earned_roles() -> [(u32, pezpallet_tiki::Tiki); 2] {
+			[
+				(T::CommunityModeratorThreshold::get(), pezpallet_tiki::Tiki::ModeratorêCivakê),
+				(T::AssociationHeadThreshold::get(), pezpallet_tiki::Tiki::SerokêKomele),
+			]
+		}
+
+		/// Take back the roles this account's count no longer reaches. Only roles this pallet
+		/// awarded are touched (`RolesFromCount`); the same title given another way is not its.
+		fn withdraw_unbacked_roles(who: &T::AccountId) {
+			use pezpallet_tiki::EarnedRoleGranter;
+
+			let brought_in = Self::brought_in(who);
+			for (threshold, tiki) in Self::earned_roles() {
+				if threshold > 0
+					&& brought_in < threshold
+					&& RolesFromCount::<T>::take(who, tiki).is_some()
+				{
+					if let Err(e) = T::EarnedRoles::withdraw_earned(who, tiki) {
+						log::warn!(
+							target: "referral",
+							"could not withdraw an earned role from {who:?}: {e:?}"
 						);
 					}
 				}
 			}
+		}
+	}
+
+	/// A role leaves by any path -- this pallet's, a court's, a term's end -- and whatever this
+	/// pallet recorded about awarding it goes with it. Left behind, the record would let the
+	/// count take back the same title the next time it arrived some other way.
+	impl<T: Config> pezpallet_tiki::OnRoleRevoked<T::AccountId> for Pezpallet<T> {
+		fn on_role_revoked(who: &T::AccountId, tiki: pezpallet_tiki::Tiki) {
+			RolesFromCount::<T>::remove(who, tiki);
 		}
 	}
 
@@ -868,6 +937,10 @@ impl<T: Config> Pezpallet<T> {
 		}
 		let stats = ReferrerStatsStorage::<T>::take(from);
 		ReferrerStatsStorage::<T>::insert(to, stats);
+		// At most one entry per earned role, so the drain is bounded.
+		for (tiki, ()) in RolesFromCount::<T>::drain_prefix(from) {
+			RolesFromCount::<T>::insert(to, tiki, ());
+		}
 		Ok(())
 	}
 

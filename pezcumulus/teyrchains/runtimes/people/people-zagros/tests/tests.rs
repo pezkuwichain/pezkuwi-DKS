@@ -1015,3 +1015,117 @@ mod a_non_transfer_proxy_moves_nothing {
 		}
 	}
 }
+
+/// Audit 2026-12-17, REG-3: a role earned by a referral count goes when the count does. A voucher
+/// could otherwise hold enough unverified accounts at once to cross a threshold, collect the
+/// role, and have every one of them leave -- leaving is never charged to the voucher.
+mod an_earned_role_follows_its_count {
+	use people_zagros_runtime::{IdentityKyc, Referral, Runtime, RuntimeOrigin, Tiki};
+	use pezframe_support::assert_ok;
+	use pezpallet_identity_kyc::types::{CitizenNftProvider, KycLevel, OnKycApproved};
+	use pezsp_runtime::BuildStorage;
+	use teyrchains_common::AccountId;
+
+	fn voucher() -> AccountId {
+		[12u8; 32].into()
+	}
+
+	fn ext() -> pezsp_io::TestExternalities {
+		let mut t = pezframe_system::GenesisConfig::<Runtime>::default().build_storage().unwrap();
+		pezpallet_identity_kyc::GenesisConfig::<Runtime> {
+			founding_citizens: vec![(voucher(), pezsp_core::H256::repeat_byte(9))],
+			..Default::default()
+		}
+		.assimilate_storage(&mut t)
+		.unwrap();
+		pezpallet_tiki::GenesisConfig::<Runtime> {
+			founding_citizen: Some([9u8; 32].into()),
+			..Default::default()
+		}
+		.assimilate_storage(&mut t)
+		.unwrap();
+		let mut ext = pezsp_io::TestExternalities::new(t);
+		ext.execute_with(|| pezframe_system::Pezpallet::<Runtime>::set_block_number(1));
+		ext
+	}
+
+	/// `threshold` citizens the voucher approved, made as `confirm_citizenship` makes them.
+	fn vouch_for_threshold() -> Vec<AccountId> {
+		let threshold = <Runtime as pezpallet_referral::Config>::AssociationHeadThreshold::get();
+		let sybils: Vec<AccountId> = (0..threshold)
+			.map(|i| {
+				let mut raw = [0u8; 32];
+				raw[0] = 0x5b;
+				raw[1..5].copy_from_slice(&i.to_le_bytes());
+				raw.into()
+			})
+			.collect();
+		for s in &sybils {
+			pezpallet_identity_kyc::KycStatuses::<Runtime>::insert(s, KycLevel::Approved);
+			pezpallet_identity_kyc::CitizenCount::<Runtime>::mutate(|n| *n += 1);
+			assert_ok!(<Tiki as CitizenNftProvider<AccountId>>::mint_citizen_nft_confirmed(s));
+			<Referral as OnKycApproved<AccountId>>::on_kyc_approved(s, &voucher(), None);
+		}
+		sybils
+	}
+
+	fn holds_the_role() -> bool {
+		pezpallet_tiki::UserTikis::<Runtime>::get(&voucher())
+			.contains(&pezpallet_tiki::Tiki::SerokêKomele)
+	}
+
+	#[test]
+	fn the_role_leaves_with_the_citizens_who_earned_it() {
+		ext().execute_with(|| {
+			let sybils = vouch_for_threshold();
+			assert!(holds_the_role(), "the role was not awarded at the threshold");
+			assert_ok!(IdentityKyc::renounce_citizenship(RuntimeOrigin::signed(sybils[0].clone())));
+			assert!(!holds_the_role(), "the role outlived the count that earned it");
+		});
+	}
+
+	/// The same title given another way -- here the exam path -- is not the count's to undo.
+	#[test]
+	fn a_role_the_count_did_not_award_stays() {
+		ext().execute_with(|| {
+			assert_ok!(Tiki::grant_earned_role(
+				RuntimeOrigin::root(),
+				voucher().into(),
+				pezpallet_tiki::Tiki::SerokêKomele,
+			));
+			let sybils = vouch_for_threshold();
+			assert_ok!(IdentityKyc::renounce_citizenship(RuntimeOrigin::signed(sybils[0].clone())));
+			assert!(holds_the_role(), "a role the count did not award was taken with it");
+		});
+	}
+
+	/// The count's role taken away by another path and then given back by the exam is the exam's.
+	#[test]
+	fn a_role_that_left_and_came_back_another_way_is_not_the_counts() {
+		ext().execute_with(|| {
+			let sybils = vouch_for_threshold();
+			assert_ok!(pezpallet_tiki::Pezpallet::<Runtime>::internal_revoke_role(
+				&voucher(),
+				pezpallet_tiki::Tiki::SerokêKomele,
+			));
+			assert_ok!(Tiki::grant_earned_role(
+				RuntimeOrigin::root(),
+				voucher().into(),
+				pezpallet_tiki::Tiki::SerokêKomele,
+			));
+			assert_ok!(IdentityKyc::renounce_citizenship(RuntimeOrigin::signed(sybils[0].clone())));
+			assert!(holds_the_role(), "the count took back a role it no longer awarded");
+		});
+	}
+
+	#[test]
+	fn a_revocation_takes_the_role_and_a_restoration_gives_it_back() {
+		ext().execute_with(|| {
+			let sybils = vouch_for_threshold();
+			assert_ok!(IdentityKyc::revoke_citizenship(RuntimeOrigin::root(), sybils[0].clone()));
+			assert!(!holds_the_role(), "a revoked citizen still counted toward the role");
+			assert_ok!(IdentityKyc::restore_citizenship(RuntimeOrigin::root(), sybils[0].clone()));
+			assert!(holds_the_role(), "the restored count did not give the role back");
+		});
+	}
+}
