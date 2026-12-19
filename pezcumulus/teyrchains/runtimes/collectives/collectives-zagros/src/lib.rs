@@ -1426,30 +1426,13 @@ impl pezpallet_state_trie_migration::Config for Runtime {
 	type RuntimeHoldReason = RuntimeHoldReason;
 	type SignedDepositPerItem = MigrationSignedDepositPerItem;
 	type SignedDepositBase = MigrationSignedDepositBase;
-	// An origin that can control the whole pezpallet: should be Root, or a part of your council.
-	type ControlOrigin = pezframe_system::EnsureSignedBy<RootMigController, AccountId>;
-	// specific account for the migration, can trigger the signed migrations.
-	type SignedFilter = pezframe_system::EnsureSignedBy<MigController, AccountId>;
+	// Root, and nobody by signature. Both were upstream's controller key, an account of Parity's
+	// that no file here holds (audit 2026-12-17, REG-2).
+	type ControlOrigin = EnsureRoot<AccountId>;
+	type SignedFilter = pezframe_system::EnsureNever<AccountId>;
 
 	// Replace this with weight based on your runtime.
 	type WeightInfo = pezpallet_state_trie_migration::weights::BizinikiwiWeight<Runtime>;
 
 	type MaxKeyLen = MigrationMaxKeyLen;
-}
-
-pezframe_support::ord_parameter_types! {
-	pub const MigController: AccountId = AccountId::from(hex_literal::hex!("8458ed39dc4b6f6c7255f7bc42be50c2967db126357c999d44e12ca7ac80dc52"));
-	pub const RootMigController: AccountId = AccountId::from(hex_literal::hex!("8458ed39dc4b6f6c7255f7bc42be50c2967db126357c999d44e12ca7ac80dc52"));
-}
-
-#[test]
-fn ensure_key_ss58() {
-	use pezframe_support::traits::SortedMembers;
-	use pezsp_core::crypto::Ss58Codec;
-	let acc =
-		AccountId::from_ss58check("5F4EbSkZz18X36xhbsjvDNs6NuZ82HyYtq5UiJ1h9SBHJXZD").unwrap();
-	assert_eq!(acc, MigController::sorted_members()[0]);
-	let acc =
-		AccountId::from_ss58check("5F4EbSkZz18X36xhbsjvDNs6NuZ82HyYtq5UiJ1h9SBHJXZD").unwrap();
-	assert_eq!(acc, RootMigController::sorted_members()[0]);
 }
