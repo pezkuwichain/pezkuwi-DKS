@@ -35,6 +35,8 @@ construct_runtime!(
 parameter_types! {
 	pub const BlockHashCount: BlockNumber = 250;
 	pub const SS58Prefix: u8 = 42;
+	/// Zero unless a test is about it, so the rest keep their round numbers.
+	pub static PayoutMinimum: u128 = 0;
 }
 
 impl pezframe_system::Config for Test {
@@ -236,6 +238,7 @@ impl pezpallet_pez_rewards::Config for Test {
 	type ForceOrigin = EnsureRoot<AccountId>;
 	type EpochLength = ConstU64<{ crate::BLOCKS_PER_EPOCH as u64 }>;
 	type ClaimPeriod = ConstU64<{ crate::CLAIM_PERIOD_BLOCKS as u64 }>;
+	type PayoutMinimum = PayoutMinimum;
 }
 
 pub fn new_test_ext() -> pezsp_io::TestExternalities {

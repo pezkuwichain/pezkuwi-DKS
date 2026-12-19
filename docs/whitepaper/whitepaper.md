@@ -1149,7 +1149,9 @@ than by an audit after the fact.
 The incentive pot is distributed per epoch, weighted by trust: a citizen's share is their
 trust score over the network's total active trust, times the epoch's pool. Ten percent of each
 epoch is reserved for holders of role badges. Unclaimed rewards are clawed back after a week
-so that the pool cannot silently drain into abandoned accounts.
+so that the pool cannot silently drain into abandoned accounts. The pot keeps PEZ's minimum
+balance on the Asset Hub and pays nothing smaller than it, because a payment the Asset Hub
+would refuse must not be recorded as paid.
 
 No office signs a citizen's reward. It is claimed, and the arithmetic is the authority.
 

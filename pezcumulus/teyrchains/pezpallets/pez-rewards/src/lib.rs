@@ -238,6 +238,17 @@ pub mod pezpallet {
 		/// and a `Config` item for the same reason as `EpochLength`.
 		#[pezpallet::constant]
 		type ClaimPeriod: Get<BlockNumberFor<Self>>;
+
+		/// The PEZ the pot must keep and the least it can pay out: the asset's minimum balance
+		/// on the chain holding the pot.
+		///
+		/// A payment is recorded here before the pot pays it there, and that chain refuses one
+		/// that would leave the pot below its minimum or that is too small to open an account.
+		/// A refused payment was lost to the claimant and its PEZ stranded, since the record
+		/// said it had gone (audit 2026-12-17, MONEY-3). So the pot's minimum is never offered,
+		/// and a payment under it is not made.
+		#[pezpallet::constant]
+		type PayoutMinimum: Get<u128>;
 	}
 
 	/// Where the epoch clock is.
@@ -385,6 +396,8 @@ pub mod pezpallet {
 		FundingReportWentBackwards,
 		/// The payment instruction could not be sent to the chain holding the pot.
 		CouldNotReachTreasury,
+		/// What is owed is less than the pot can pay out (`PayoutMinimum`).
+		BelowPayoutMinimum,
 	}
 
 	#[pezpallet::genesis_config]
@@ -656,7 +669,8 @@ pub mod pezpallet {
 			let mut epoch_data = EpochInfo::<T>::get();
 			let epoch = epoch_data.current_epoch;
 
-			let available = Self::available_funds();
+			// The pot keeps its minimum; only what is above it is offered.
+			let available = Self::available_funds().saturating_sub(T::PayoutMinimum::get());
 			let claim_deadline = now.saturating_add(T::ClaimPeriod::get());
 
 			// An epoch with nothing behind it still has to end, or the clock stops and every
@@ -754,6 +768,7 @@ pub mod pezpallet {
 
 			let amount = Self::entitlement(who, epoch);
 			ensure!(!amount.is_zero(), Error::<T>::NoRewardToClaim);
+			ensure!(amount >= T::PayoutMinimum::get(), Error::<T>::BelowPayoutMinimum);
 
 			// Recorded before the instruction goes out. If the send fails the whole call
 			// reverts, so the record and the money cannot disagree; recording afterwards

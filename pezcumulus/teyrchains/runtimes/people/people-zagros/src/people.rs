@@ -1930,6 +1930,10 @@ impl pezpallet_pez_rewards::Config for Runtime {
 	type TreasuryPalletIndex = PezRewardsTreasuryPalletIndex;
 	type EpochLength = PezRewardsEpochLength;
 	type ClaimPeriod = PezRewardsClaimPeriod;
+	// PEZ's minimum balance on the Asset Hub, which holds the pot: its existential deposit.
+	type PayoutMinimum = pezframe_support::traits::ConstU128<
+		{ testnet_teyrchains_constants::pezkuwichain::currency::EXISTENTIAL_DEPOSIT },
+	>;
 	// Only ever used on a chain whose genesis did not start the clock.
 	type ForceOrigin = crate::RootOrSerokOrCouncilTwoThirds;
 }
