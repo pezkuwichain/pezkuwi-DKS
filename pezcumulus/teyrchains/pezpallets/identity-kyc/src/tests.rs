@@ -1184,3 +1184,27 @@ fn an_honorary_citizen_who_renounces_leaves_the_honorary_register() {
 		assert_eq!(crate::HonoraryCitizenCount::<Test>::get(), 0);
 	});
 }
+
+// Audit 2026-12-17, REG-4: a revocation keeps the honorary note and stops counting it; a
+// restoration counts it again. The register's invariant holds at every step.
+#[cfg(feature = "try-runtime")]
+mod an_honorary_citizen_revoked_and_restored {
+	use super::*;
+	use pezframe_support::traits::Hooks;
+	const GUEST: u64 = 42;
+
+	#[test]
+	fn the_note_stays_and_the_count_follows_the_status() {
+		new_test_ext().execute_with(|| {
+			assert_ok!(IdentityKycPallet::register_honorary_citizen(&GUEST));
+			assert_eq!(IdentityKycPallet::honorary_citizen_count(), 1);
+			assert_ok!(IdentityKycPallet::revoke_citizenship(RuntimeOrigin::root(), GUEST));
+			assert!(IdentityKycPallet::is_honorary_citizen(GUEST).is_some());
+			assert_eq!(IdentityKycPallet::honorary_citizen_count(), 0);
+			assert_ok!(IdentityKycPallet::try_state(System::block_number()));
+			assert_ok!(IdentityKycPallet::restore_citizenship(RuntimeOrigin::root(), GUEST));
+			assert_eq!(IdentityKycPallet::honorary_citizen_count(), 1);
+			assert_ok!(IdentityKycPallet::try_state(System::block_number()));
+		});
+	}
+}

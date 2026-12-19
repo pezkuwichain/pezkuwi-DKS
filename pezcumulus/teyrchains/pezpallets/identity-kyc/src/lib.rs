@@ -167,15 +167,20 @@ pub mod pezpallet {
 			}
 
 			// Honorary citizens are citizens; the register is only a note about how they came
-			// in. So every name in it has to be someone this pallet considers a citizen, and
-			// the count has to match the register -- the treasury reads one of these numbers.
+			// in. So every name in it is a citizen, or one whose citizenship is revoked and may
+			// be restored -- the note survives that, as how they came in still holds. The count
+			// is of the citizens among them: the treasury reads it.
 			let mut honorary = 0u32;
 			for (account, _) in HonoraryCitizens::<T>::iter() {
-				ensure!(
-					KycStatuses::<T>::get(&account) == KycLevel::Approved,
-					"somebody is in the honorary register without being a citizen"
-				);
-				honorary = honorary.saturating_add(1);
+				match KycStatuses::<T>::get(&account) {
+					KycLevel::Approved => honorary = honorary.saturating_add(1),
+					KycLevel::Revoked => {},
+					_ => {
+						return Err(
+							"somebody is in the honorary register without being a citizen".into()
+						)
+					},
+				}
 			}
 			ensure!(
 				HonoraryCitizenCount::<T>::get() == honorary,
@@ -810,6 +815,11 @@ pub mod pezpallet {
 			// Update status
 			KycStatuses::<T>::insert(&who, KycLevel::Revoked);
 			CitizenCount::<T>::mutate(|n| *n = n.saturating_sub(1));
+			// Still named in the register, as how they came in; no longer counted, as they are
+			// no longer a citizen (audit 2026-12-17, REG-4).
+			if HonoraryCitizens::<T>::contains_key(&who) {
+				HonoraryCitizenCount::<T>::mutate(|n| *n = n.saturating_sub(1));
+			}
 
 			// Burn citizen NFT
 			if let Err(e) = T::CitizenNftProvider::burn_citizen_nft(&who) {
@@ -843,6 +853,9 @@ pub mod pezpallet {
 
 			KycStatuses::<T>::insert(&who, KycLevel::Approved);
 			CitizenCount::<T>::mutate(|n| *n = n.saturating_add(1));
+			if HonoraryCitizens::<T>::contains_key(&who) {
+				HonoraryCitizenCount::<T>::mutate(|n| *n = n.saturating_add(1));
+			}
 
 			// The NFT was burned when citizenship was taken, so it has to be minted again --
 			// and if that fails the restoration fails with it, for the same reason approval
