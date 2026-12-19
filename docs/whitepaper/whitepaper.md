@@ -632,11 +632,16 @@ The first, for stake on the Asset Hub, needs nobody's word: anyone may submit a 
 reaches the account's bond under a relay block this chain has kept, and the proof either hashes
 to that block or is refused. It is free when it changes what is recorded, so a fall in somebody
 else's stake is as cheap to report as a rise in one's own, and it overrides any figure a notary
-has filed. The second, which also covers direct staking on the relay chain, is a notary's
+has filed. An account that proves its own stake locks 1 HEZ behind it, and the stake then counts
+as still there without anyone confirming it again. Whoever proves that the stake has since fallen by
+more than one percent is paid that HEZ, so a stake withdrawn the day after its proof is worth
+someone's while to report. An account that tells its own fall keeps the deposit, and has it back
+when it proves the stake gone. A stake with no deposit behind it, or a figure that was not proven, is confirmed
+only as of when it was written. The second, which also covers direct staking on the relay chain, is a notary's
 report. A notary must first lock 50,000 HEZ as a bond, and a report waits an hour before it
 counts. In that hour any member of the council can freeze it, and the court or the council can
-then hand the bond to the treasury. Either way the twelve-month clock counts only up to
-fourteen days past the newest confirmation. If confirmations stop, the multiplier stops with
+then hand the bond to the treasury. For anything not standing on such a deposit, the twelve-month
+clock counts only up to fourteen days past the newest confirmation. If confirmations stop, the multiplier stops with
 them, rather than climbing on data nobody is checking any more.
 
 

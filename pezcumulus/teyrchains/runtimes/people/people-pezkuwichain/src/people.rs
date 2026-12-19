@@ -735,6 +735,10 @@ parameter_types! {
 	// noticed and fixed, and short enough that a dead bot cannot carry a score a tier up.
 	pub const StakingMaxDataAge: BlockNumber = 14 * DAYS;
 	pub const NoterBondAmount: Balance = 50_000 * UNITS;
+	/// Held behind a proven stake that counts as still there unconfirmed; paid to whoever
+	/// proves it fell. More than proving costs (nothing: a changing proof is free), and small
+	/// next to any stake worth scoring.
+	pub const StakingStakeMarkDeposit: Balance = UNITS;
 	// Real-world analogy: a notarized document's recording/contestability
 	// period — a noter-signed submission only takes effect after this many
 	// blocks unchallenged. Root/XCM-Transact submissions (chain-authenticated,
@@ -775,6 +779,7 @@ impl pezpallet_staking_score::Config for Runtime {
 	type RelayRootsKept = StakingRelayRootsKept;
 	type AssetHubParaId = StakingAssetHubParaId;
 	type HubPoolsPalletId = StakingHubPoolsPalletId;
+	type StakeMarkDeposit = StakingStakeMarkDeposit;
 	type SlashDestination = PenaltiesToTreasury;
 }
 
@@ -2780,6 +2785,8 @@ mod tests {
 		}
 
 		fn setup(who: &AccountId) {
+			// Enough to put up the deposit behind a mark.
+			fund(who);
 			pezpallet_staking_score::TrackingOptIn::<Runtime>::insert(who, ());
 			pezpallet_staking_score::RelayRoots::<Runtime>::insert(
 				fx::RELAY_BLOCK,
@@ -2812,7 +2819,55 @@ mod tests {
 						.map(|d| d.staked_amount),
 					Some(fx::STAKER_ACTIVE)
 				);
+				// Somebody else's proof records the stake but locks nothing of the account's.
+				assert!(!pezpallet_staking_score::StakeMarkDeposits::<Runtime>::contains_key(&who));
+				assert_eq!(Balances::reserved_balance(&who), 0);
+			});
+		}
+
+		#[test]
+		fn an_accounts_own_proof_marks_it_on_a_deposit() {
+			pezsp_io::TestExternalities::default().execute_with(|| {
+				let who = AccountId::from(fx::STAKER);
+				setup(&who);
+				assert_ok!(prove_as(&who, &who));
 				assert!(pezpallet_staking_score::ReportedByChain::<Runtime>::contains_key(&who));
+				assert_eq!(Balances::reserved_balance(&who), StakingStakeMarkDeposit::get());
+			});
+		}
+
+		/// A deposit stands behind a proven figure only. A figure written another way would
+		/// let a later proof of the real stake collect for a fall that never happened.
+		#[test]
+		fn a_figure_not_proven_takes_the_mark_off() {
+			pezsp_io::TestExternalities::default().execute_with(|| {
+				let who = AccountId::from(fx::STAKER);
+				let teller = AccountId::from([9u8; 32]);
+				setup(&who);
+				fund(&teller);
+				assert_ok!(prove_as(&who, &who));
+				assert_ok!(Score::receive_staking_details(
+					RuntimeOrigin::root(),
+					who.clone(),
+					StakingSource::AssetHub,
+					2 * fx::STAKER_ACTIVE,
+					0,
+					0,
+				));
+				assert_eq!(Balances::reserved_balance(&who), 0);
+				pezpallet_staking_score::RelayRoots::<Runtime>::insert(
+					fx::RELAY_BLOCK + 1,
+					pezsp_core::H256(fx::RELAY_ROOT),
+				);
+				assert_ok!(Score::prove_stake(
+					RuntimeOrigin::signed(teller.clone()),
+					who.clone(),
+					fx::RELAY_BLOCK + 1,
+					nodes(fx::RELAY_PROOF),
+					nodes(fx::STAKER_PROOF),
+				));
+				assert_eq!(Balances::free_balance(&teller), 10 * UNITS);
+				assert_eq!(Balances::free_balance(&who), 10 * UNITS);
 			});
 		}
 
@@ -2892,13 +2947,159 @@ mod tests {
 				pezframe_system::Pezpallet::<Runtime>::set_block_number(1);
 				setup(&who);
 				pezpallet_staking_score::StakingStartBlock::<Runtime>::insert(&who, 1);
-				assert_ok!(prove(&who, fx::STAKER_PROOF));
+				assert_ok!(prove_as(&who, &who));
 				// Long past `MaxDataAge`, with nothing changed and nobody confirming anything.
 				let later = 1 + 3 * StakingMaxDataAge::get();
 				pezframe_system::Pezpallet::<Runtime>::set_block_number(later);
 				use pezpallet_staking_score::StakingScoreProvider;
 				let (_, held) = Score::get_staking_score(&who);
 				assert!(held > StakingMaxDataAge::get(), "the clock ran past the confirmation age");
+			});
+		}
+
+		fn fund(who: &AccountId) {
+			use pezframe_support::traits::Currency as _;
+			let _ = Balances::make_free_balance_be(who, 10 * UNITS);
+		}
+
+		/// `who`'s stake recorded as `recorded` and marked, its deposit held, as a proof of a
+		/// larger stake earlier would have left it.
+		fn marked_at(who: &AccountId, recorded: u128) {
+			use pezframe_support::traits::ReservableCurrency as _;
+			setup(who);
+			assert_ok!(Balances::reserve(who, StakingStakeMarkDeposit::get()));
+			pezpallet_staking_score::StakeMarkDeposits::<Runtime>::insert(
+				who,
+				StakingStakeMarkDeposit::get(),
+			);
+			pezpallet_staking_score::ReportedByChain::<Runtime>::insert(who, ());
+			CachedStakingDetails::<Runtime>::insert(
+				who,
+				StakingSource::AssetHub,
+				pezpallet_staking_score::StakingDetails {
+					staked_amount: recorded,
+					nominations_count: 0,
+					unlocking_chunks_count: 0,
+				},
+			);
+		}
+
+		fn prove_as(
+			teller: &AccountId,
+			who: &AccountId,
+		) -> pezframe_support::dispatch::DispatchResultWithPostInfo {
+			Score::prove_stake(
+				RuntimeOrigin::signed(teller.clone()),
+				who.clone(),
+				fx::RELAY_BLOCK,
+				nodes(fx::RELAY_PROOF),
+				nodes(fx::STAKER_PROOF),
+			)
+		}
+
+		/// Audit 2026-12-17, MONEY-1: a mark is a bet that the stake stays. Whoever proves it
+		/// did not is paid the deposit, so a stake unbonded after its proof is worth reporting.
+		#[test]
+		fn a_fall_somebody_else_proves_pays_them_the_deposit() {
+			pezsp_io::TestExternalities::default().execute_with(|| {
+				let who = AccountId::from(fx::STAKER);
+				let teller = AccountId::from([9u8; 32]);
+				marked_at(&who, 2 * fx::STAKER_ACTIVE);
+				fund(&teller);
+				assert_ok!(prove_as(&teller, &who));
+				assert_eq!(
+					Balances::free_balance(&teller),
+					10 * UNITS + StakingStakeMarkDeposit::get()
+				);
+				// The record is the hub's again, and unmarked until the account proves it itself.
+				assert_eq!(
+					CachedStakingDetails::<Runtime>::get(&who, StakingSource::AssetHub)
+						.map(|d| d.staked_amount),
+					Some(fx::STAKER_ACTIVE)
+				);
+				assert_eq!(Balances::reserved_balance(&who), 0);
+				assert!(!pezpallet_staking_score::ReportedByChain::<Runtime>::contains_key(&who));
+				assert_eq!(
+					Balances::free_balance(&who),
+					10 * UNITS - StakingStakeMarkDeposit::get()
+				);
+			});
+		}
+
+		#[test]
+		fn an_account_telling_its_own_fall_keeps_its_deposit() {
+			pezsp_io::TestExternalities::default().execute_with(|| {
+				let who = AccountId::from(fx::STAKER);
+				marked_at(&who, 2 * fx::STAKER_ACTIVE);
+				assert_ok!(prove_as(&who, &who));
+				assert_eq!(Balances::reserved_balance(&who), StakingStakeMarkDeposit::get());
+				assert_eq!(
+					Balances::free_balance(&who),
+					10 * UNITS - StakingStakeMarkDeposit::get()
+				);
+				assert!(pezpallet_staking_score::ReportedByChain::<Runtime>::contains_key(&who));
+			});
+		}
+
+		/// A pool share moves by rounding as members come and go; that is nobody's doing.
+		#[test]
+		fn a_drop_within_the_tolerance_pays_nobody() {
+			pezsp_io::TestExternalities::default().execute_with(|| {
+				let who = AccountId::from(fx::STAKER);
+				let teller = AccountId::from([9u8; 32]);
+				marked_at(&who, fx::STAKER_ACTIVE + fx::STAKER_ACTIVE / 200);
+				fund(&teller);
+				assert_ok!(prove_as(&teller, &who));
+				assert_eq!(Balances::free_balance(&teller), 10 * UNITS);
+				assert_eq!(Balances::reserved_balance(&who), StakingStakeMarkDeposit::get());
+			});
+		}
+
+		/// Nothing to put up, nothing believed: the confirmation ages as a noter's does.
+		#[test]
+		fn a_stake_without_a_deposit_is_not_marked_and_ages() {
+			pezsp_io::TestExternalities::default().execute_with(|| {
+				let who = AccountId::from(fx::STAKER);
+				pezframe_system::Pezpallet::<Runtime>::set_block_number(1);
+				pezpallet_staking_score::TrackingOptIn::<Runtime>::insert(&who, ());
+				pezpallet_staking_score::RelayRoots::<Runtime>::insert(
+					fx::RELAY_BLOCK,
+					pezsp_core::H256(fx::RELAY_ROOT),
+				);
+				pezpallet_staking_score::StakingStartBlock::<Runtime>::insert(&who, 1);
+				assert_ok!(prove(&who, fx::STAKER_PROOF));
+				assert!(!pezpallet_staking_score::ReportedByChain::<Runtime>::contains_key(&who));
+				pezframe_system::Pezpallet::<Runtime>::set_block_number(
+					1 + 3 * StakingMaxDataAge::get(),
+				);
+				use pezpallet_staking_score::StakingScoreProvider;
+				let (_, held) = Score::get_staking_score(&who);
+				assert!(
+					held <= StakingMaxDataAge::get() + 1,
+					"an unbacked proof kept the clock running"
+				);
+			});
+		}
+
+		/// A mark set before deposits were taken is not believed on its own.
+		#[test]
+		fn a_mark_with_no_deposit_behind_it_ages() {
+			pezsp_io::TestExternalities::default().execute_with(|| {
+				let who = AccountId::from(fx::STAKER);
+				pezframe_system::Pezpallet::<Runtime>::set_block_number(1);
+				setup(&who);
+				pezpallet_staking_score::StakingStartBlock::<Runtime>::insert(&who, 1);
+				assert_ok!(prove_as(&who, &who));
+				pezpallet_staking_score::StakeMarkDeposits::<Runtime>::remove(&who);
+				pezframe_system::Pezpallet::<Runtime>::set_block_number(
+					1 + 3 * StakingMaxDataAge::get(),
+				);
+				use pezpallet_staking_score::StakingScoreProvider;
+				let (_, held) = Score::get_staking_score(&who);
+				assert!(
+					held <= StakingMaxDataAge::get() + 1,
+					"a mark with no deposit kept the clock running"
+				);
 			});
 		}
 
