@@ -1316,6 +1316,19 @@ pub mod pezpallet {
 		pub fn rebind_account(from: &T::AccountId, to: &T::AccountId) -> DispatchResult {
 			if let Some(nft) = CitizenNft::<T>::take(from) {
 				CitizenNft::<T>::insert(to, nft);
+				// The item itself moves too. Left with the retired key, it could not be burnt by
+				// the new one, so a reissued citizen could never renounce, and the retired --
+				// perhaps stolen -- key kept the token (audit 2026-12-17, GOV-4). Unlocked for
+				// the move only, as for a burn.
+				let collection = T::TikiCollectionId::get();
+				Self::unlock_nft_transfer(&collection, &nft)?;
+				pezpallet_nfts::Pezpallet::<T>::do_transfer(
+					collection,
+					nft,
+					to.clone(),
+					|_, _| Ok(()),
+				)?;
+				Self::lock_nft_transfer(&collection, &nft)?;
 			}
 			let held = UserTikis::<T>::take(from);
 			for tiki in held.iter() {
@@ -1931,6 +1944,11 @@ impl<T: Config> pezpallet_identity_kyc::types::CitizenNftProvider<T::AccountId> 
 		}
 		UserTikis::<T>::remove(who);
 		CitizenNft::<T>::remove(who);
+		// Nominations and removals pending against this account die with its citizenship, as
+		// they do with a single role in `internal_revoke_role`. Left behind, a re-admitted
+		// citizen would find them waiting (audit 2026-12-17, GOV-5). One key per tiki at most.
+		let _ = PendingTikis::<T>::clear_prefix(who, u32::MAX, None);
+		let _ = PendingRemovals::<T>::clear_prefix(who, u32::MAX, None);
 
 		// The NFT is soulbound, and `pezpallet-nfts` refuses to burn an item whose transfers
 		// are disabled -- `ItemLocked`, from the same attribute that makes it soulbound. So

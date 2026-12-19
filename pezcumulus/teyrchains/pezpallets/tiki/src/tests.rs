@@ -2179,3 +2179,36 @@ mod removal_follows_the_office {
 		});
 	}
 }
+
+// Audit 2026-12-17, GOV-4: a citizenship the court reissued can be renounced by the new key,
+// and the token is no longer with the retired one.
+#[test]
+fn a_reissued_citizen_can_renounce() {
+	use pezpallet_identity_kyc::types::CitizenNftProvider;
+	new_test_ext().execute_with(|| {
+		let (from, to) = (2u64, 3u64);
+		assert_ok!(TikiPallet::mint_citizen_nft_for_user(&from));
+		let item = TikiPallet::citizen_nft(from).unwrap();
+		assert_ok!(TikiPallet::rebind_account(&from, &to));
+		assert_eq!(
+			pezpallet_nfts::Pezpallet::<Test>::owner(TikiCollectionId::get(), item),
+			Some(to)
+		);
+		assert_ok!(<TikiPallet as CitizenNftProvider<u64>>::burn_citizen_nft(&to));
+	});
+}
+
+// Audit 2026-12-17, GOV-5: what was pending against a citizen leaves with their citizenship.
+#[test]
+fn pending_nominations_and_removals_leave_with_citizenship() {
+	use pezpallet_identity_kyc::types::CitizenNftProvider;
+	new_test_ext().execute_with(|| {
+		let who = 2u64;
+		assert_ok!(TikiPallet::mint_citizen_nft_for_user(&who));
+		crate::PendingTikis::<Test>::insert(who, TikiEnum::Wezir, 9u64);
+		crate::PendingRemovals::<Test>::insert(who, TikiEnum::Wezir, 9u64);
+		assert_ok!(<TikiPallet as CitizenNftProvider<u64>>::burn_citizen_nft(&who));
+		assert!(crate::PendingTikis::<Test>::get(who, TikiEnum::Wezir).is_none());
+		assert!(crate::PendingRemovals::<Test>::get(who, TikiEnum::Wezir).is_none());
+	});
+}
