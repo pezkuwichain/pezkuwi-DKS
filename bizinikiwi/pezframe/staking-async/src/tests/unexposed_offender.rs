@@ -85,3 +85,69 @@ fn an_offender_with_nothing_bonded_records_nothing() {
 		assert!(UnexposedOffenderStake::<T>::iter().next().is_none());
 	});
 }
+
+// Audit 2026-12-19, FR-2: slashes wait two eras here, and a chunk unbonded before the seat can
+// unlock first. An offender charged on what it holds is slashed as its offence is processed.
+#[test]
+fn an_unexposed_offence_is_applied_at_once_when_slashes_wait() {
+	ExtBuilder::default().slash_defer_duration(2).build_and_execute(|| {
+		let bonded = asset::staked::<T>(&31);
+		assert_ok!(Staking::chill(RuntimeOrigin::signed(31)));
+		assert_ok!(Staking::unbond(RuntimeOrigin::signed(31), bonded));
+		let _ = staking_events_since_last_call();
+
+		add_slash_with_percent(31, 10);
+		Session::roll_next();
+
+		let expected = Perbill::from_percent(10) * bonded;
+		assert!(
+			staking_events_since_last_call()
+				.contains(&Event::Slashed { staker: 31, amount: expected }),
+			"the slash waited"
+		);
+		assert!(UnappliedSlashes::<T>::iter().next().is_none());
+	});
+}
+
+// FR-2: while it validates without exposure, or its offence may still be on its way, what it
+// has unbonding stays.
+#[test]
+fn a_validator_without_exposure_cannot_withdraw_while_it_validates() {
+	ExtBuilder::default().build_and_execute(|| {
+		assert!(ErasStakersOverview::<T>::get(active_era(), 31).is_none());
+		let bonded = asset::staked::<T>(&31);
+		assert_ok!(Staking::chill(RuntimeOrigin::signed(31)));
+		assert_ok!(Staking::unbond(RuntimeOrigin::signed(31), bonded));
+		let era = active_era();
+		Session::roll_until_active_era(era + BondingDuration::get());
+
+		Staking::reward_by_ids(vec![(31, 1)]);
+		assert_noop!(
+			Staking::withdraw_unbonded(RuntimeOrigin::signed(31), 0),
+			Error::<T>::ValidatedRecently
+		);
+		// Still held in the era after its last points.
+		Session::roll_until_active_era(active_era() + 1);
+		assert_noop!(
+			Staking::withdraw_unbonded(RuntimeOrigin::signed(31), 0),
+			Error::<T>::ValidatedRecently
+		);
+		Session::roll_until_active_era(active_era() + 1);
+		assert_ok!(Staking::withdraw_unbonded(RuntimeOrigin::signed(31), 0));
+		assert_eq!(asset::staked::<T>(&31), 0);
+	});
+}
+
+// An exposed validator is not held by its points.
+#[test]
+fn an_exposed_validator_withdraws_as_before() {
+	ExtBuilder::default().build_and_execute(|| {
+		assert!(ErasStakersOverview::<T>::get(active_era(), 11).is_some());
+		assert_ok!(Staking::unbond(RuntimeOrigin::signed(11), 100));
+		let era = active_era();
+		Session::roll_until_active_era(era + BondingDuration::get());
+		Staking::reward_by_ids(vec![(11, 1)]);
+		assert!(ErasStakersOverview::<T>::get(active_era(), 11).is_some());
+		assert_ok!(Staking::withdraw_unbonded(RuntimeOrigin::signed(11), 0));
+	});
+}

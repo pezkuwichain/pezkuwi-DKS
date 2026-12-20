@@ -266,6 +266,7 @@ impl<T: Config> Pezpallet<T> {
 		if active_era > 1 {
 			Self::ensure_era_slashes_applied(active_era.saturating_sub(1))?;
 		}
+		Self::ensure_not_validating_unexposed(&stash, active_era)?;
 
 		let earliest_era_to_withdraw = Self::calculate_earliest_withdrawal_era(active_era);
 
@@ -315,6 +316,44 @@ impl<T: Config> Pezpallet<T> {
 		}
 
 		Ok(used_weight)
+	}
+
+	/// The oldest era an offence is still accepted for while `active_era` is active.
+	pub(crate) fn oldest_reportable_offence_era(active_era: EraIndex) -> EraIndex {
+		if T::SlashDeferDuration::get() == 0 {
+			// this implies that slashes are applied immediately, so we can accept any offence up to
+			// bonding duration old.
+			// Align with the SlashDeferDuration > 0 branch: accept offences from at most
+			// BondingDuration - 1 distinct eras, ensuring the count fits within the
+			// OffenceQueueEras bound.
+			active_era.saturating_sub(T::BondingDuration::get().saturating_sub(2))
+		} else {
+			// slashes are deffered, so we only accept offences that are not older than the
+			// defferal duration.
+			active_era.saturating_sub(T::SlashDeferDuration::get().saturating_sub(1))
+		}
+	}
+
+	/// Holds the unbonded stake of an account that validated without exposure here in any era
+	/// an offence is still accepted for.
+	///
+	/// Such an account is charged what it has bonded, unbonding included, and the chunks it
+	/// unbonded before its seat can unlock while it still validates, or while its offence is
+	/// still on its way from the relay; withdrawn, they leave the slash nothing to land on
+	/// (audit 2026-12-19, FR-2). An exposed validator is not held: it was bonded when it was
+	/// elected, and the deferral is shorter than the bonding period.
+	fn ensure_not_validating_unexposed(
+		stash: &T::AccountId,
+		active_era: EraIndex,
+	) -> Result<(), DispatchError> {
+		for era in Self::oldest_reportable_offence_era(active_era)..=active_era {
+			if ErasRewardPoints::<T>::get(era).individual.contains_key(stash)
+				&& !ErasStakersOverview::<T>::contains_key(era, stash)
+			{
+				return Err(Error::<T>::ValidatedRecently.into());
+			}
+		}
+		Ok(())
 	}
 
 	fn ensure_era_slashes_applied(era: EraIndex) -> Result<(), DispatchError> {
@@ -1526,18 +1565,7 @@ impl<T: Config> rc_client::AHStakingInterface for Pezpallet<T> {
 			}
 		};
 
-		let oldest_reportable_offence_era = if T::SlashDeferDuration::get() == 0 {
-			// this implies that slashes are applied immediately, so we can accept any offence up to
-			// bonding duration old.
-			// Align with the SlashDeferDuration > 0 branch: accept offences from at most
-			// BondingDuration - 1 distinct eras, ensuring the count fits within the
-			// OffenceQueueEras bound.
-			active_era.index.saturating_sub(T::BondingDuration::get().saturating_sub(2))
-		} else {
-			// slashes are deffered, so we only accept offences that are not older than the
-			// defferal duration.
-			active_era.index.saturating_sub(T::SlashDeferDuration::get().saturating_sub(1))
-		};
+		let oldest_reportable_offence_era = Self::oldest_reportable_offence_era(active_era.index);
 
 		for o in offences {
 			let slash_fraction = o.slash_fraction;

@@ -765,7 +765,7 @@ blockquote{border-left:4px solid var(--green);margin:1.2em 0;padding:6px 18px;ba
 
 <h3 id="sanction">7.3. Misconduct and Slashing</h3>
 <p>TNPoS itself touches no funds. Its sanction is exclusion: unavailability bans a validator for twenty-four eras, equivocation for three hundred and sixty. Withholding a committed seed reveal counts as unavailability, so the last revealer cannot steer the draw for free. A ban may only ever be extended, never shortened, and removal from the committee is immediate.</p>
-<p>Economic slashing is the Asset Hub&#8217;s business, and <strong>nothing is burned</strong>. Slashed HEZ is resolved to the treasury. Burning an inflating token would hand the confiscated value to everyone still holding it &#8212; a quiet dividend paid by the victim to the bystanders. A penalty should become something the state can spend.</p>
+<p>Economic slashing is the Asset Hub&#8217;s business, and <strong>nothing is burned</strong>. Slashed HEZ is resolved to the treasury. Burning an inflating token would hand the confiscated value to everyone still holding it &#8212; a quiet dividend paid by the victim to the bystanders. A penalty should become something the state can spend. A validator that has no exposure is charged on what it has bonded, unbonding included, and its slash is applied as soon as the offence is processed rather than deferred; what it has unbonding stays locked while it validates and for one era after, so an offence still travelling from the relay finds the stake where it was.</p>
 
 <div class="schema" id="schema">
   <div class="schema-head">

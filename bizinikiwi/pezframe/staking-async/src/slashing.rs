@@ -194,6 +194,23 @@ fn unexposed_offender_exposure<T: Config>(
 	})
 }
 
+/// How long a computed slash waits before it is applied.
+///
+/// An offender charged on what it holds (`UnexposedOffenderStake`) is slashed at once. Its
+/// stake may already be unbonding from before the offence, and a chunk unbonded in era `e`
+/// unlocks in `e + BondingDuration`; an offence in `e + BondingDuration - 1` deferred by
+/// `SlashDeferDuration` would land after the chunk was withdrawn and find nothing (audit
+/// 2026-12-19, FR-2). Withdrawals are held while the offence is still queued, so applying it as
+/// it is processed leaves no gap. The deferral exists so nominators' slashes can be cancelled
+/// before they bite; such an offender has none.
+fn deferral_for<T: Config>(unexposed: bool) -> EraIndex {
+	if unexposed {
+		0
+	} else {
+		T::SlashDeferDuration::get()
+	}
+}
+
 /// Infallible function to process an offence.
 pub(crate) fn process_offence<T: Config>() -> Weight {
 	// We do manual weight tracking for early-returns, and use benchmarks for the final two
@@ -220,9 +237,9 @@ pub(crate) fn process_offence<T: Config>() -> Weight {
 	let reward_proportion = SlashRewardFraction::<T>::get();
 
 	add_db_reads_writes(2, 0);
-	let Some(exposure) =
-		Eras::<T>::get_paged_exposure(offence_era, &offender, offence_record.exposure_page)
-			.or_else(|| unexposed_offender_exposure::<T>(offence_era, &offender))
+	let paged = Eras::<T>::get_paged_exposure(offence_era, &offender, offence_record.exposure_page);
+	let unexposed = paged.is_none();
+	let Some(exposure) = paged.or_else(|| unexposed_offender_exposure::<T>(offence_era, &offender))
 	else {
 		// this can only happen if the offence was valid at the time of reporting but became too old
 		// at the time of computing and should be discarded.
@@ -230,7 +247,7 @@ pub(crate) fn process_offence<T: Config>() -> Weight {
 	};
 
 	let slash_page = offence_record.exposure_page;
-	let slash_defer_duration = T::SlashDeferDuration::get();
+	let slash_defer_duration = deferral_for::<T>(unexposed);
 	let slash_era = offence_era.saturating_add(slash_defer_duration);
 
 	add_db_reads_writes(3, 3);
@@ -372,17 +389,17 @@ pub(crate) fn process_offence_validator_only<T: Config>() -> Weight {
 	let reward_proportion = SlashRewardFraction::<T>::get();
 
 	add_db_reads_writes(2, 0);
-	let Some(validator_exposure) =
-		<ErasStakersOverview<T>>::get(&offence_era, &offender).or_else(|| {
-			unexposed_offender_exposure::<T>(offence_era, &offender).map(|e| e.exposure_metadata)
-		})
-	else {
+	let overview = <ErasStakersOverview<T>>::get(&offence_era, &offender);
+	let unexposed = overview.is_none();
+	let Some(validator_exposure) = overview.or_else(|| {
+		unexposed_offender_exposure::<T>(offence_era, &offender).map(|e| e.exposure_metadata)
+	}) else {
 		// this can only happen if the offence was valid at the time of reporting but became too old
 		// at the time of computing and should be discarded.
 		return incomplete_consumed_weight;
 	};
 
-	let slash_defer_duration = T::SlashDeferDuration::get();
+	let slash_defer_duration = deferral_for::<T>(unexposed);
 	let slash_era = offence_era.saturating_add(slash_defer_duration);
 
 	add_db_reads_writes(3, 3);

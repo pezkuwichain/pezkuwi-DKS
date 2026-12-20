@@ -852,7 +852,10 @@ never shortened, and removal from the committee is immediate.
 Economic slashing is the Asset Hub's business, and **nothing is burned**. Slashed HEZ is
 resolved to the treasury. Burning an inflating token would hand the confiscated value to
 everyone still holding it — a quiet dividend paid by the victim to the bystanders. A penalty
-should become something the state can spend.
+should become something the state can spend. A validator that has no exposure is charged on what it has bonded, unbonding
+included, and its slash is applied as soon as the offence is processed rather than deferred;
+what it has unbonding stays locked while it validates and for one era after, so an offence
+still travelling from the relay finds the stake where it was.
 
 ---
 

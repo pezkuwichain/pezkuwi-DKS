@@ -1541,6 +1541,9 @@ pub mod pezpallet {
 		/// Unapplied slashes in the recently concluded era is blocking this operation.
 		/// See `Call::apply_slash` to apply them.
 		UnappliedSlashesInPreviousEra,
+		/// The account validated without exposure in this era or the one before; what it has
+		/// unbonding is held until an offence from that time can have reached this chain.
+		ValidatedRecently,
 		/// The era is not eligible for pruning.
 		EraNotPrunable,
 		/// The slash has been cancelled and cannot be applied.
