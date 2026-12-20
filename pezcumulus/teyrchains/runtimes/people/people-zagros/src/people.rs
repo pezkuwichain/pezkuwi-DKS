@@ -1947,8 +1947,10 @@ impl pezpallet_pez_rewards::Config for Runtime {
 	type EpochLength = PezRewardsEpochLength;
 	type ClaimPeriod = PezRewardsClaimPeriod;
 	// PEZ's minimum balance on the Asset Hub, which holds the pot: its existential deposit.
+	// Zagros's Asset Hub reads the pezkuwichain constants, which this runtime does not build
+	// with; the system-chain existential deposit is the same figure in both.
 	type PayoutMinimum = pezframe_support::traits::ConstU128<
-		{ testnet_teyrchains_constants::pezkuwichain::currency::EXISTENTIAL_DEPOSIT },
+		{ testnet_teyrchains_constants::zagros::currency::EXISTENTIAL_DEPOSIT },
 	>;
 	// Only ever used on a chain whose genesis did not start the clock.
 	type ForceOrigin = crate::RootOrSerokOrCouncilTwoThirds;
