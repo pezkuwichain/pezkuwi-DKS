@@ -411,6 +411,17 @@ pub mod pezpallet {
 		OptionQuery,
 	>;
 
+	/// The geography stratum's frozen candidates with the region each held at the freeze, and
+	/// the era they are for.
+	///
+	/// The draw groups the geography stratum by region. Read live, a member who withdrew a
+	/// region after the freeze left its group -- and could empty a region and turn the
+	/// rotation -- once the draw could be computed, which is the reordering the freeze exists
+	/// to stop (audit 2026-12-19, FR-1). Frozen with the list, the groups are fixed too.
+	#[pezpallet::storage]
+	pub type FrozenRegions<T: Config> =
+		StorageValue<_, (u32, BoundedVec<(T::AccountId, u8), T::MaxPoolSize>), OptionQuery>;
+
 	/// Accounts barred from the pool, and the era their ban lifts.
 	#[pezpallet::storage]
 	pub type Banned<T: Config> = StorageMap<_, Blake2_128Concat, T::AccountId, u32, OptionQuery>;

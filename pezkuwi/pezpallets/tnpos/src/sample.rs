@@ -44,6 +44,16 @@ impl<T: Config> Pezpallet<T> {
 			.iter()
 			.map(|c| (c.id, BoundedVec::truncate_from(Self::candidates(c.id))))
 			.collect::<Vec<_>>();
+		let regions = lists
+			.iter()
+			.find(|(id, _)| *id == StratumId::Geography)
+			.map(|(_, list)| {
+				list.iter()
+					.filter_map(|who| T::Scores::region_of(who).map(|r| (who.clone(), r)))
+					.collect::<Vec<_>>()
+			})
+			.unwrap_or_default();
+		FrozenRegions::<T>::put((era, BoundedVec::truncate_from(regions)));
 		FrozenCandidates::<T>::put((era, BoundedVec::truncate_from(lists)));
 	}
 
@@ -52,10 +62,16 @@ impl<T: Config> Pezpallet<T> {
 	/// Sorted so the rotation below is a function of the era and the regions present, and not
 	/// of whatever order the pool happens to iterate in -- storage order is not something a
 	/// reader can reproduce, and a seat allocation nobody can reproduce is not auditable.
-	fn group_by_region(pool: &[T::AccountId]) -> Vec<(u8, Vec<T::AccountId>)> {
+	///
+	/// `region_of` is the region each held at the freeze where the list is frozen, and the live
+	/// one where it is not.
+	fn group_by_region(
+		pool: &[T::AccountId],
+		region_of: impl Fn(&T::AccountId) -> Option<u8>,
+	) -> Vec<(u8, Vec<T::AccountId>)> {
 		let mut groups: Vec<(u8, Vec<T::AccountId>)> = Vec::new();
 		for who in pool.iter().cloned() {
-			let Some(region) = T::Scores::region_of(&who) else { continue };
+			let Some(region) = region_of(&who) else { continue };
 			match groups.iter_mut().find(|(r, _)| *r == region) {
 				Some((_, members)) => members.push(who),
 				None => groups.push((region, alloc::vec![who])),
@@ -103,6 +119,7 @@ impl<T: Config> Pezpallet<T> {
 		NextSeed::<T>::kill();
 		RelayEntropy::<T>::kill();
 		FrozenCandidates::<T>::kill();
+		FrozenRegions::<T>::kill();
 		outcome
 	}
 
@@ -138,12 +155,18 @@ impl<T: Config> Pezpallet<T> {
 					.unwrap_or_else(|| Self::candidates(c.id))
 			})
 			.collect();
+		let frozen_regions =
+			FrozenRegions::<T>::get().filter(|(e, _)| *e == era).map(|(_, regions)| regions);
 		let by_region = Self::group_by_region(
 			strata
 				.iter()
 				.position(|c| c.id == StratumId::Geography)
 				.map(|i| pools[i].as_slice())
 				.unwrap_or(&[]),
+			|who| match &frozen_regions {
+				Some(regions) => regions.iter().find(|(w, _)| w == who).map(|(_, r)| *r),
+				None => T::Scores::region_of(who),
+			},
 		);
 
 		let sizes: Vec<u32> = strata

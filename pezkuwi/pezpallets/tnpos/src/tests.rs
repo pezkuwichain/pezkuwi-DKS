@@ -1896,3 +1896,27 @@ fn dropping_eligibility_after_the_freeze_does_not_move_the_draw() {
 	};
 	assert_eq!(draw(false), draw(true));
 }
+
+/// Audit 2026-12-19, FR-1: the geography stratum is grouped by the region each member held at
+/// the freeze. Withdrawing regions after it -- one member's, or a whole region's to turn the
+/// rotation -- changes nothing.
+#[test]
+fn withdrawing_a_region_after_the_freeze_does_not_move_the_draw() {
+	let draw = |withdraw: Option<fn(&(AccountId, u8)) -> bool>| {
+		let mut committee = Vec::new();
+		new_test_ext().execute_with(|| {
+			fill_every_stratum(60);
+			Tnpos::freeze_candidates(CurrentEra::<Test>::get() + 1);
+			if let Some(withdrawn) = withdraw {
+				crate::mock::REGIONS.with(|r| r.borrow_mut().retain(|e| !withdrawn(e)));
+			}
+			assert_ok!(Tnpos::force_new_era(RuntimeOrigin::root()));
+			committee = CurrentCommittee::<Test>::get().into_inner();
+		});
+		committee
+	};
+	let untouched = draw(None);
+	assert!(!untouched.is_empty());
+	assert_eq!(untouched, draw(Some(|(_, region)| *region == 0)), "emptying a region moved it");
+	assert_eq!(untouched, draw(Some(|(_, region)| *region % 2 == 1)), "withdrawing moved it");
+}
