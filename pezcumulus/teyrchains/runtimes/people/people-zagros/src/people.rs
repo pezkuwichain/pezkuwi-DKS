@@ -847,6 +847,20 @@ impl pezpallet_collective::Config<CouncilCollective> for Runtime {
 /// giving one person -- and nothing used it, which is the only reason it was harmless.
 pub type ParliamentCollective = pezpallet_collective::Instance3;
 
+/// How a seat that did not vote is counted when a motion is closed: as not agreeing.
+///
+/// The collective's stock rules count abstentions as ayes once ayes pass half the seats, or
+/// whenever the prime voted aye, and the prime was the member whose account sorts first. One
+/// member and silence then made a resolution of the house or a ruling of the court, and a bare
+/// majority made the court's two thirds (audit 2026-12-19, SURFACE-A-1). A motion now passes
+/// on the votes cast for it and nothing else.
+pub struct SilenceIsNotAssent;
+impl pezpallet_collective::DefaultVote for SilenceIsNotAssent {
+	fn default_vote(_prime: Option<bool>, _yes: u32, _no: u32, _len: u32) -> bool {
+		false
+	}
+}
+
 parameter_types! {
 	pub const ParliamentMotionDuration: BlockNumber = 7 * DAYS;
 	pub const ParliamentMaxProposals: u32 = 100;
@@ -858,7 +872,8 @@ impl pezpallet_welati::HouseRoster<AccountId> for ParliamentRoster {
 		let mut sorted = members;
 		sorted.sort();
 		sorted.dedup();
-		let prime = sorted.first().cloned();
+		// No prime: a member's silence is nobody's to cast (audit 2026-12-19, SURFACE-A-1).
+		let prime = None;
 		let _ = pezpallet_collective::Pezpallet::<Runtime, ParliamentCollective>::set_members(
 			pezframe_system::RawOrigin::Root.into(),
 			sorted,
@@ -876,7 +891,7 @@ impl pezpallet_collective::Config<ParliamentCollective> for Runtime {
 	type MaxProposals = ParliamentMaxProposals;
 	type MaxMembers = WelatiParliamentSize;
 	// A member who does not vote is not counted as agreeing.
-	type DefaultVote = pezpallet_collective::MoreThanMajorityThenPrimeDefaultVote;
+	type DefaultVote = SilenceIsNotAssent;
 	// Measured on the Council instance, up to its hundred members; the weights are linear in
 	// the member count, so the same formulas carry this chamber's two hundred and one.
 	type WeightInfo = weights::pezpallet_collective::WeightInfo<Runtime>;
@@ -906,7 +921,8 @@ impl pezpallet_welati::CourtRoster<AccountId> for DiwanRoster {
 		let mut sorted = members;
 		sorted.sort();
 		sorted.dedup();
-		let prime = sorted.first().cloned();
+		// No prime: a member's silence is nobody's to cast (audit 2026-12-19, SURFACE-A-1).
+		let prime = None;
 		let _ = pezpallet_collective::Pezpallet::<Runtime, DiwanCollective>::set_members(
 			pezframe_system::RawOrigin::Root.into(),
 			sorted,
@@ -925,7 +941,7 @@ impl pezpallet_collective::Config<DiwanCollective> for Runtime {
 	type MaxMembers = DiwanMaxMembers;
 	// A judge who does not vote is not counted as agreeing. On a court, silence is not
 	// assent.
-	type DefaultVote = pezpallet_collective::MoreThanMajorityThenPrimeDefaultVote;
+	type DefaultVote = SilenceIsNotAssent;
 	type WeightInfo = weights::pezpallet_collective::WeightInfo<Runtime>;
 	type SetMembersOrigin = EnsureRoot<AccountId>;
 	type MaxProposalWeight = MaxProposalWeight;

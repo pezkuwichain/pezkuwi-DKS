@@ -1170,3 +1170,70 @@ mod an_earned_role_follows_its_count {
 		});
 	}
 }
+
+// Audit 2026-12-19, SURFACE-A-1: a seat that does not vote is not counted for the motion.
+mod silence_is_not_assent {
+	use super::*;
+	use codec::Encode;
+	use people_pezkuwichain_runtime::{people::DiwanRoster, DiwanCollective, RuntimeEvent};
+	use pezframe_support::{dispatch::GetDispatchInfo, traits::Get};
+	use pezpallet_welati::CourtRoster;
+	use pezsp_runtime::{traits::Hash, BuildStorage};
+
+	fn judge(n: u8) -> AccountId {
+		AccountId::from([n; 32])
+	}
+
+	type Court = pezpallet_collective::Pezpallet<Runtime, DiwanCollective>;
+
+	/// Opens a two-thirds motion by `proposer`, has `ayes` and `nays` vote, lets the period
+	/// run out and closes it; returns whether it was approved.
+	fn motion(proposer: u8, ayes: &[u8], nays: &[u8], nonce: u8) -> bool {
+		let proposal = RuntimeCall::System(pezframe_system::Call::remark { remark: vec![nonce] });
+		let len = proposal.encoded_size() as u32;
+		let weight = proposal.get_dispatch_info().call_weight;
+		let hash = <Runtime as pezframe_system::Config>::Hashing::hash_of(&proposal);
+		let index = pezpallet_collective::ProposalCount::<Runtime, DiwanCollective>::get();
+		assert_ok!(Court::propose(
+			RuntimeOrigin::signed(judge(proposer)),
+			8,
+			Box::new(proposal),
+			len
+		));
+		// The proposer's own aye is not implied here; it is cast like any other.
+		for a in core::iter::once(&proposer).chain(ayes) {
+			assert_ok!(Court::vote(RuntimeOrigin::signed(judge(*a)), hash, index, true));
+		}
+		for n in nays {
+			assert_ok!(Court::vote(RuntimeOrigin::signed(judge(*n)), hash, index, false));
+		}
+		let now = pezframe_system::Pezpallet::<Runtime>::block_number();
+		let duration: u32 =
+			<Runtime as pezpallet_collective::Config<DiwanCollective>>::MotionDuration::get();
+		pezframe_system::Pezpallet::<Runtime>::set_block_number(now + duration + 1);
+		assert_ok!(Court::close(RuntimeOrigin::signed(judge(1)), hash, index, weight, len));
+		pezframe_system::Pezpallet::<Runtime>::events().into_iter().any(|r| {
+			matches!(
+				r.event,
+				RuntimeEvent::Diwan(pezpallet_collective::Event::Approved { proposal_hash })
+					if proposal_hash == hash
+			)
+		})
+	}
+
+	#[test]
+	fn one_judge_and_silence_rule_nothing_and_a_bare_majority_is_not_two_thirds() {
+		let t = pezframe_system::GenesisConfig::<Runtime>::default().build_storage().unwrap();
+		pezsp_io::TestExternalities::new(t).execute_with(|| {
+			pezframe_system::Pezpallet::<Runtime>::set_block_number(1);
+			DiwanRoster::set_members((1..=11).map(judge).collect());
+			assert_eq!(pezpallet_collective::Prime::<Runtime, DiwanCollective>::get(), None);
+			// The judge whose account sorts first proposes, and nobody else votes.
+			assert!(!motion(1, &[], &[], 0), "one judge and ten silent seats made a ruling");
+			// Six for, three against, two silent: a majority, not the court's two thirds.
+			assert!(!motion(2, &[3, 4, 5, 6, 7], &[8, 9, 10], 1), "six of eleven made two thirds");
+			// Eight who vote for it are two thirds.
+			assert!(motion(2, &[3, 4, 5, 6, 7, 8, 9], &[], 2));
+		});
+	}
+}
