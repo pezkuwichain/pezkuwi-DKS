@@ -2760,7 +2760,8 @@ mod tests {
 	#[test]
 	fn the_payout_minimum_is_the_minimum_balance_of_pez_on_the_asset_hub() {
 		use pezframe_support::traits::Get;
-		assert_eq!(<Runtime as pezpallet_pez_rewards::Config>::PayoutMinimum::get(), 3_333_333);
+		let minimum: Balance = <Runtime as pezpallet_pez_rewards::Config>::PayoutMinimum::get();
+		assert_eq!(minimum, 3_333_333);
 	}
 
 	/// A NonTransfer delegate may not buy, sell, or repoint a name: each of those moves money
