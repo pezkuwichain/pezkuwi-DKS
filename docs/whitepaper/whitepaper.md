@@ -359,6 +359,8 @@ serve more than two consecutive terms.
 The election requires fifty percent turnout — waived only after one failed attempt, so that
 a boycott delays rather than vetoes. A candidate wins outright with more than half the valid
 votes; otherwise the top two go to a runoff whose campaign is one third the length.
+If only one candidate is still on the register when the votes are counted, that candidate is
+elected: a runoff needs two.
 
 ### 5.2 Meclis — the Parliament
 

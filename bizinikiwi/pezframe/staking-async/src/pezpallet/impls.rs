@@ -352,8 +352,11 @@ impl<T: Config> Pezpallet<T> {
 		active_era: EraIndex,
 	) -> Result<(), DispatchError> {
 		for era in Self::oldest_reportable_offence_era(active_era)..=active_era {
-			if ErasRewardPoints::<T>::get(era).individual.contains_key(stash)
-				&& !ErasStakersOverview::<T>::contains_key(era, stash)
+			// Its points, until the era ends; where ending an era takes an unexposed account's
+			// points away, the record made of it then.
+			if (ErasRewardPoints::<T>::get(era).individual.contains_key(stash)
+				&& !ErasStakersOverview::<T>::contains_key(era, stash))
+				|| ErasUnexposedValidators::<T>::get(era).contains(stash)
 			{
 				return Err(Error::<T>::ValidatedRecently.into());
 			}

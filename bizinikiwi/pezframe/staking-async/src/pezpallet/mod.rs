@@ -885,6 +885,23 @@ pub mod pezpallet {
 	pub type ErasRewardPoints<T: Config> =
 		StorageMap<_, Twox64Concat, EraIndex, EraRewardPoints<T>, ValueQuery>;
 
+	/// The accounts that earned points in an era without an exposure in it, kept when the era
+	/// ends.
+	///
+	/// When rewards are minted as they are claimed, ending an era takes such accounts' points
+	/// out of [`ErasRewardPoints`], since no payout can claim them. The hold on what they have
+	/// unbonding read those points and found nothing from the era's end on, so the stake left
+	/// before an offence from that era arrived (audit 2026-12-22, STAKING-1). Who they were is
+	/// kept here; it is removed with the era's points.
+	#[pezpallet::storage]
+	pub type ErasUnexposedValidators<T: Config> = StorageMap<
+		_,
+		Twox64Concat,
+		EraIndex,
+		BoundedBTreeSet<T::AccountId, T::MaxValidatorSet>,
+		ValueQuery,
+	>;
+
 	/// The total amount staked for the last [`Config::HistoryDepth`] eras.
 	/// If total hasn't been set or has been removed then 0 stake is returned.
 	#[pezpallet::storage]
@@ -1649,6 +1666,7 @@ pub mod pezpallet {
 				},
 				PruningStep::ErasRewardPoints => {
 					ErasRewardPoints::<T>::remove(era);
+					ErasUnexposedValidators::<T>::remove(era);
 					EraPruningState::<T>::insert(era, PruningStep::SingleEntryCleanups);
 					T::WeightInfo::prune_era_reward_points()
 				},

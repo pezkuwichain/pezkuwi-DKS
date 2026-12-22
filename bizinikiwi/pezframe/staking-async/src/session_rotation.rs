@@ -1019,9 +1019,13 @@ impl<T: Config> Rotator<T> {
 			return Zero::zero();
 		}
 		let share = Perbill::from_rational(outside, points.total).mul_floor(validator_payout);
-		for (who, _) in &outsiders {
-			points.individual.remove(who);
-		}
+		ErasUnexposedValidators::<T>::mutate(era, |kept| {
+			for (who, _) in &outsiders {
+				points.individual.remove(who);
+				// Bounded as the points are, so it cannot be full.
+				let _ = kept.try_insert(who.clone()).defensive();
+			}
+		});
 		points.total = points.total.saturating_sub(outside);
 		ErasRewardPoints::<T>::insert(era, points);
 		share

@@ -2801,6 +2801,25 @@ mod tests {
 		}
 	}
 
+	/// A delegate may open the principal's score, and may not put the principal's deposit
+	/// behind a stake mark it can then collect (audit 2026-12-22, REGRESSION-1).
+	#[test]
+	fn a_non_transfer_proxy_cannot_prove_a_stake_as_the_principal() {
+		use pezframe_support::traits::InstanceFilter;
+		let who: AccountId = AccountId::new([1; 32]);
+		assert!(!crate::ProxyType::NonTransfer.filter(&RuntimeCall::StakingScore(
+			pezpallet_staking_score::Call::<Runtime>::prove_stake {
+				who,
+				relay_block: 1,
+				relay_proof: Default::default(),
+				hub_proof: Default::default(),
+			}
+		)));
+		assert!(crate::ProxyType::NonTransfer.filter(&RuntimeCall::StakingScore(
+			pezpallet_staking_score::Call::<Runtime>::start_score_tracking {}
+		)));
+	}
+
 	/// Seating runs in `on_initialize` and charges its worst case -- the full pool -- whether
 	/// or not the pool is full, as mandatory weight nothing can refuse. Above the block it
 	/// would make the era's first block unbuildable. Measured on 2026-10-09 it is about a
