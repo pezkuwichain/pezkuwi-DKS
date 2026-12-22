@@ -818,7 +818,9 @@ impl pezpallet_collective::Config<CouncilCollective> for Runtime {
 	type MotionDuration = CouncilMotionDuration;
 	type MaxProposals = CouncilMaxProposals;
 	type MaxMembers = CouncilMaxMembers;
-	type DefaultVote = pezpallet_collective::PrimeDefaultVote;
+	// No call seats a prime here today, but Root could, and two thirds of this council is an
+	// origin other pallets accept: silence is not counted for it either.
+	type DefaultVote = SilenceIsNotAssent;
 	type WeightInfo = weights::pezpallet_collective::WeightInfo<Runtime>;
 	type SetMembersOrigin = EnsureRoot<AccountId>;
 	type MaxProposalWeight = MaxProposalWeight;
@@ -2772,6 +2774,15 @@ impl pezpallet_navnisan::Config for Runtime {
 #[cfg(test)]
 mod tests {
 	use super::*;
+
+	/// A payout below PEZ's minimum balance on the Asset Hub cannot land there. The figure is
+	/// bound here by hand; the Asset Hub pins the same number on its genesis
+	/// (`pez_minimum_balance_is_the_figure_the_people_chain_pays_to`). Move one, move both.
+	#[test]
+	fn the_payout_minimum_is_the_minimum_balance_of_pez_on_the_asset_hub() {
+		use pezframe_support::traits::Get;
+		assert_eq!(<Runtime as pezpallet_pez_rewards::Config>::PayoutMinimum::get(), 3_333_333);
+	}
 
 	/// A NonTransfer delegate may not buy, sell, or repoint a name: each of those moves money
 	/// or redirects where payments to a name go. The filter is a denylist, so this pins it.

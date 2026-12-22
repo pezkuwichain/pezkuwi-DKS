@@ -342,6 +342,11 @@ impl<T: Config> Pezpallet<T> {
 	/// still on its way from the relay; withdrawn, they leave the slash nothing to land on
 	/// (audit 2026-12-19, FR-2). An exposed validator is not held: it was bonded when it was
 	/// elected, and the deferral is shorter than the bonding period.
+	///
+	/// It is held too while an offence charged on what it holds waits in the queue. The queue
+	/// alone does not hold it: `calculate_earliest_withdrawal_era` stops at the bonding period
+	/// after the era before the oldest queued offence, and a chunk unbonded before the seat
+	/// unlocks earlier than that.
 	fn ensure_not_validating_unexposed(
 		stash: &T::AccountId,
 		active_era: EraIndex,
@@ -350,6 +355,12 @@ impl<T: Config> Pezpallet<T> {
 			if ErasRewardPoints::<T>::get(era).individual.contains_key(stash)
 				&& !ErasStakersOverview::<T>::contains_key(era, stash)
 			{
+				return Err(Error::<T>::ValidatedRecently.into());
+			}
+		}
+		let queued = OffenceQueueEras::<T>::get();
+		for era in queued.iter().flat_map(|eras| eras.iter()) {
+			if UnexposedOffenderStake::<T>::contains_key(era, stash) {
 				return Err(Error::<T>::ValidatedRecently.into());
 			}
 		}

@@ -138,6 +138,32 @@ fn a_validator_without_exposure_cannot_withdraw_while_it_validates() {
 	});
 }
 
+// The queue's own hold stops short of a chunk unbonded before the seat: an offence reported
+// in the era the chunk unlocks, and not yet processed, holds it all the same.
+#[test]
+fn a_queued_unexposed_offence_holds_what_is_unbonding() {
+	ExtBuilder::default().build_and_execute(|| {
+		let bonded = asset::staked::<T>(&31);
+		let held = asset::total_balance::<T>(&31);
+		assert_ok!(Staking::chill(RuntimeOrigin::signed(31)));
+		assert_ok!(Staking::unbond(RuntimeOrigin::signed(31), bonded));
+		let era = active_era();
+		Session::roll_until_active_era(era + BondingDuration::get());
+
+		add_slash_with_percent(31, 10);
+		assert!(UnexposedOffenderStake::<T>::contains_key(active_era(), 31));
+		assert_noop!(
+			Staking::withdraw_unbonded(RuntimeOrigin::signed(31), 0),
+			Error::<T>::ValidatedRecently
+		);
+
+		Session::roll_next();
+		assert!(UnexposedOffenderStake::<T>::iter().next().is_none());
+		assert_ok!(Staking::withdraw_unbonded(RuntimeOrigin::signed(31), 0));
+		assert_eq!(asset::total_balance::<T>(&31), held - Perbill::from_percent(10) * bonded);
+	});
+}
+
 // An exposed validator is not held by its points.
 #[test]
 fn an_exposed_validator_withdraws_as_before() {
