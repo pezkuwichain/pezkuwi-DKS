@@ -3143,3 +3143,191 @@ mod eras_follow_the_committee {
 		});
 	}
 }
+
+mod a_non_transfer_proxy_moves_nothing {
+	use super::*;
+	use asset_hub_pezkuwichain_runtime::{Proxy, ProxyType};
+	use pezframe_support::traits::InstanceFilter;
+
+	fn alice() -> AccountId {
+		AccountId::from([1u8; 32])
+	}
+	fn bob() -> AccountId {
+		AccountId::from([2u8; 32])
+	}
+
+	#[test]
+	fn value_moving_calls_are_refused() {
+		let xcm: Xcm<RuntimeCall> = Xcm(vec![]);
+		let calls = vec![
+			RuntimeCall::Balances(pezpallet_balances::Call::transfer_keep_alive {
+				dest: bob().into(),
+				value: 1,
+			}),
+			RuntimeCall::PezkuwiXcm(pezpallet_xcm::Call::execute {
+				message: Box::new(VersionedXcm::from(xcm)),
+				max_weight: Weight::zero(),
+			}),
+			RuntimeCall::ForeignAssets(pezpallet_assets::Call::transfer_keep_alive {
+				id: Location::parent().into(),
+				target: bob().into(),
+				amount: 1,
+			}),
+			RuntimeCall::PoolAssets(pezpallet_assets::Call::transfer_keep_alive {
+				id: 1u32.into(),
+				target: bob().into(),
+				amount: 1,
+			}),
+			RuntimeCall::AssetConversion(
+				pezpallet_asset_conversion::Call::swap_exact_tokens_for_tokens {
+					path: vec![],
+					amount_in: 1,
+					amount_out_min: 1,
+					send_to: bob(),
+					keep_alive: true,
+				},
+			),
+			RuntimeCall::Staking(pezpallet_staking_async::Call::set_payee {
+				payee: pezpallet_staking_async::RewardDestination::Account(bob()),
+			}),
+			RuntimeCall::Staking(pezpallet_staking_async::Call::bond {
+				value: 1,
+				payee: pezpallet_staking_async::RewardDestination::Account(bob()),
+			}),
+			RuntimeCall::NominationPools(pezpallet_nomination_pools::Call::join {
+				amount: 1,
+				pool_id: 1,
+			}),
+			RuntimeCall::Referenda(pezpallet_referenda::Call::place_decision_deposit { index: 0 }),
+		];
+		for call in calls {
+			assert!(!ProxyType::NonTransfer.filter(&call), "a delegate could make {call:?}");
+		}
+	}
+
+	#[test]
+	fn the_principals_own_business_is_allowed() {
+		let calls = vec![
+			RuntimeCall::System(pezframe_system::Call::remark { remark: vec![] }),
+			RuntimeCall::Staking(pezpallet_staking_async::Call::set_payee {
+				payee: pezpallet_staking_async::RewardDestination::Staked,
+			}),
+			RuntimeCall::Staking(pezpallet_staking_async::Call::chill {}),
+			RuntimeCall::NominationPools(pezpallet_nomination_pools::Call::claim_payout {}),
+		];
+		for call in calls {
+			assert!(ProxyType::NonTransfer.filter(&call), "a delegate could not make {call:?}");
+		}
+	}
+
+	// The audit's proof of the theft, end to end: the delegate's XCM program is refused and
+	// the principal's balance stays where it was.
+	#[test]
+	fn an_xcm_program_cannot_carry_the_principals_hez_away() {
+		ExtBuilder::<Runtime>::default()
+			.with_balances(vec![(alice(), 1_000 * UNITS), (bob(), 10 * UNITS)])
+			.build()
+			.execute_with(|| {
+				pezframe_system::Pezpallet::<Runtime>::set_block_number(1);
+				assert_ok!(Proxy::add_proxy(
+					RuntimeOrigin::signed(alice()),
+					bob().into(),
+					ProxyType::NonTransfer,
+					0
+				));
+				let msg: Xcm<RuntimeCall> = Xcm(vec![
+					WithdrawAsset((Parent, 900 * UNITS).into()),
+					DepositAsset {
+						assets: AllCounted(1).into(),
+						beneficiary: AccountId32 { network: None, id: bob().into() }.into(),
+					},
+				]);
+				let call = RuntimeCall::PezkuwiXcm(pezpallet_xcm::Call::execute {
+					message: Box::new(VersionedXcm::from(msg)),
+					max_weight: Weight::from_parts(100_000_000_000, 1_000_000),
+				});
+				let alice_before = Balances::free_balance(alice());
+				let bob_before = Balances::free_balance(bob());
+				assert_ok!(Proxy::proxy(
+					RuntimeOrigin::signed(bob()),
+					alice().into(),
+					None,
+					Box::new(call)
+				));
+				let refused =
+					pezframe_system::Pezpallet::<Runtime>::events().into_iter().any(|r| {
+						matches!(
+							r.event,
+							RuntimeEvent::Proxy(pezpallet_proxy::Event::ProxyExecuted {
+								result: Err(_)
+							})
+						)
+					});
+				assert!(refused, "the proxied XCM program was not refused");
+				assert_eq!(Balances::free_balance(alice()), alice_before);
+				assert_eq!(Balances::free_balance(bob()), bob_before);
+			});
+	}
+}
+
+/// WIRING-2: the filter saw only the outermost call, so a wrapper carried the forbidden one in,
+/// and the pots that "only People can spend" were open to `Balances::force_transfer`. What
+/// another chain may dispatch here is now named, and the wrappers are not among it.
+#[test]
+fn a_wrapped_or_forced_call_is_not_dispatchable_from_abroad() {
+	use asset_hub_pezkuwichain_runtime::{xcm_config::NoTouchingPez, OriginCaller, PezAssetId};
+	use pezframe_support::traits::Contains;
+
+	let who = || pezsp_runtime::MultiAddress::<AccountId, ()>::Id(AccountId::new([7u8; 32]));
+	let mint = RuntimeCall::Assets(pezpallet_assets::Call::mint {
+		id: PezAssetId::get().into(),
+		beneficiary: who(),
+		amount: 1,
+	});
+	let refused = vec![
+		RuntimeCall::Utility(pezpallet_utility::Call::batch_all { calls: vec![mint.clone()] }),
+		RuntimeCall::Utility(pezpallet_utility::Call::force_batch { calls: vec![mint.clone()] }),
+		RuntimeCall::Utility(pezpallet_utility::Call::dispatch_as {
+			as_origin: Box::new(OriginCaller::system(pezframe_system::RawOrigin::Root)),
+			call: Box::new(mint.clone()),
+		}),
+		RuntimeCall::Balances(pezpallet_balances::Call::force_transfer {
+			source: who(),
+			dest: who(),
+			value: 1,
+		}),
+		RuntimeCall::System(pezframe_system::Call::set_storage { items: vec![] }),
+		// A tunable constant's key alongside any other key is a raw write of that other key.
+		RuntimeCall::System(pezframe_system::Call::set_storage {
+			items: vec![
+				(bridging::XcmBridgeHubRouterByteFee::key().to_vec(), vec![]),
+				(b"anything else".to_vec(), vec![]),
+			],
+		}),
+		RuntimeCall::Scheduler(pezpallet_scheduler::Call::schedule {
+			when: 1,
+			maybe_periodic: None,
+			priority: 0,
+			call: Box::new(mint),
+		}),
+	];
+	for call in refused {
+		assert!(!NoTouchingPez::contains(&call), "XCM can dispatch {call:?}");
+	}
+	let allowed = vec![
+		// The relay's governance tuning the bridge fees, as it does on every Asset Hub.
+		RuntimeCall::System(pezframe_system::Call::set_storage {
+			items: vec![(bridging::XcmBridgeHubRouterByteFee::key().to_vec(), vec![])],
+		}),
+		RuntimeCall::System(pezframe_system::Call::authorize_upgrade {
+			code_hash: Default::default(),
+		}),
+		RuntimeCall::Komite(pezpallet_komite::Call::set_committee {
+			era: 1,
+			members: Default::default(),
+		}),
+	];
+	for call in allowed {
+		assert!(NoTouchingPez::contains(&call), "XCM cannot dispatch {call:?}");
+	}
+}

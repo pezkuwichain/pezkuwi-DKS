@@ -398,10 +398,7 @@ mod benchmarks {
 			Some(1_000u128),
 		)
 		.unwrap();
-		ActiveProposals::<T>::mutate(0, |p| {
-			let p = p.as_mut().unwrap();
-			p.aye_votes = p.threshold;
-		});
+		carry_vote::<T>(0);
 		let caller: T::AccountId = whitelisted_caller();
 
 		#[extrinsic_call]
@@ -705,13 +702,8 @@ mod benchmarks {
 		)
 		.unwrap();
 
-		// Carry the vote. The tally is written here rather than cast, because a hundred and
-		// one `vote_on_proposal` calls would be benchmarked into this one's cost.
 		let vote_id = PresaleProposals::<T>::get(0).unwrap().vote_id;
-		ActiveProposals::<T>::mutate(vote_id, |maybe| {
-			let p = maybe.as_mut().unwrap();
-			p.aye_votes = p.threshold;
-		});
+		carry_vote::<T>(vote_id);
 		Pezpallet::<T>::finalize_proposal(RawOrigin::Signed(caller.clone()).into(), vote_id)
 			.unwrap();
 
@@ -910,6 +902,41 @@ mod benchmarks {
 	fn parlementer<T: Config>(who: &T::AccountId) {
 		<T as Config>::BenchmarkHelper::make_citizen(who);
 		pezpallet_tiki::Pezpallet::<T>::internal_grant_role(who, Tiki::Parlementer).unwrap();
+	}
+
+	/// Carry `vote_id` the way the chain counts it: a full house, every seat holding its tiki,
+	/// and an aye ballot from each. `finalize_proposal` recounts the ballots of the sitting
+	/// house, so this is also the recount's dearest case. Ballots are written rather than cast,
+	/// because a house of `vote_on_proposal` calls would be benchmarked into this one's cost.
+	fn carry_vote<T: Config>(vote_id: u32) {
+		let now = pezframe_system::Pezpallet::<T>::block_number();
+		let house: Vec<ParliamentMember<T>> = (0..T::ParliamentSize::get())
+			.map(|i| {
+				let who: T::AccountId = account("seat", i, 0);
+				parlementer::<T>(&who);
+				CollectiveVotes::<T>::insert(
+					vote_id,
+					&who,
+					CollectiveVote {
+						voter: who.clone(),
+						proposal_id: vote_id,
+						vote: VoteChoice::Aye,
+						voted_at: now,
+						rationale: None,
+					},
+				);
+				ParliamentMember {
+					account: who,
+					elected_at: now,
+					term_ends_at: now + T::TermLength::get(),
+					votes_participated: 0,
+					total_votes_eligible: 0,
+					participation_rate: 100,
+					committees: Default::default(),
+				}
+			})
+			.collect();
+		ParliamentMembers::<T>::put(BoundedVec::<_, T::ParliamentSize>::try_from(house).unwrap());
 	}
 
 	/// Seat `who` in a single-holder office the way the pallet does, NFT and all, so that

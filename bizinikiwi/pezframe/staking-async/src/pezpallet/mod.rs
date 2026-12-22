@@ -992,6 +992,19 @@ pub mod pezpallet {
 		ValueQuery,
 	>;
 
+	/// The bonded stake of an offender that had no exposure in the era of its offence, taken
+	/// when the offence was reported and charged in place of one.
+	///
+	/// The validator set can be chosen outside this pallet, as the TNPoS committee is, and an
+	/// account can then validate without being elected here: in the hour before this chain's
+	/// era for its committee starts, in the session the relay reports after this chain has
+	/// already moved on, while eras are held, or after it chilled and unbonded. Treating "no
+	/// exposure" as "nothing to slash" left all of those offences free (audit 2026-12-17,
+	/// STAKING-2 and REG-6). The entry is removed when the offence is processed.
+	#[pezpallet::storage]
+	pub type UnexposedOffenderStake<T: Config> =
+		StorageDoubleMap<_, Twox64Concat, EraIndex, Twox64Concat, T::AccountId, BalanceOf<T>>;
+
 	/// All slashing events on validators, mapped by era to the highest slash proportion
 	/// and slash value of the era.
 	#[pezpallet::storage]
@@ -1528,6 +1541,9 @@ pub mod pezpallet {
 		/// Unapplied slashes in the recently concluded era is blocking this operation.
 		/// See `Call::apply_slash` to apply them.
 		UnappliedSlashesInPreviousEra,
+		/// The account validated without exposure in this era or the one before; what it has
+		/// unbonding is held until an offence from that time can have reached this chain.
+		ValidatedRecently,
 		/// The era is not eligible for pruning.
 		EraNotPrunable,
 		/// The slash has been cancelled and cannot be applied.

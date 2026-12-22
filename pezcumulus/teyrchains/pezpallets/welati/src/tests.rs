@@ -5818,18 +5818,32 @@ fn seat_the_finance_minister() {
 	pezpallet_tiki::TikiHolder::<Test>::insert(Tiki::WezireDarayiye, MINISTER);
 }
 
-/// Carry a vote the way the house would, without seating a hundred and one members.
+/// Carry a vote the way the house would: seat as many members as the threshold needs and record
+/// an aye from each.
 ///
-/// The tally is written directly and `finalize_proposal` is then called for real, so what is
-/// short-circuited is the voting and not the counting: the threshold, the status transition and
-/// the permissionless finalize are all the pallet's own. Setting the status directly instead
-/// would test nothing -- `execute_presale` reads the status, so a test that wrote it would be
-/// asserting its own arrangement.
+/// The ballots are written directly and `finalize_proposal` is then called for real, so what is
+/// short-circuited is the casting and not the counting: the recount over sitting members, the
+/// threshold, the status transition and the permissionless finalize are all the pallet's own.
+/// Setting the status directly instead would test nothing -- `execute_presale` reads the status,
+/// so a test that wrote it would be asserting its own arrangement. Writing the tally field would
+/// no longer carry anything either: since GOV-2 only sitting members' ballots are counted.
 fn carry_the_vote(vote_id: u32) {
-	ActiveProposals::<Test>::mutate(vote_id, |maybe| {
-		let p = maybe.as_mut().expect("the vote exists");
-		p.aye_votes = p.threshold;
-	});
+	let threshold = ActiveProposals::<Test>::get(vote_id).expect("the vote exists").threshold;
+	for m in 0..u64::from(threshold) {
+		let who = 50_000 + m;
+		add_parliament_member(who);
+		crate::CollectiveVotes::<Test>::insert(
+			vote_id,
+			who,
+			crate::types::CollectiveVote {
+				voter: who,
+				proposal_id: vote_id,
+				vote: VoteChoice::Aye,
+				voted_at: System::block_number(),
+				rationale: None,
+			},
+		);
+	}
 	assert_ok!(Welati::finalize_proposal(RuntimeOrigin::signed(OUTSIDER), vote_id));
 }
 
@@ -7416,4 +7430,120 @@ fn a_proposal_a_presale_still_reads_cannot_be_cleared() {
 		assert_ok!(Welati::clear_proposal_records(RuntimeOrigin::signed(OUTSIDER), vote_id, 1_000));
 		assert!(Welati::active_proposals(vote_id).is_none());
 	});
+}
+
+// Audit 2026-12-17, GOV-1 and GOV-2, from the auditor's proofs with the outcome reversed.
+mod audit2_gov {
+	use super::*;
+	use crate::{mock::System, OpenElection};
+	use pezpallet_identity_kyc::types::CitizenNftProvider;
+	use pezpallet_tiki::Tiki;
+
+	fn gather(id: u32, candidate: u64, count: u32) -> Vec<u64> {
+		let mut endorsers = Vec::new();
+		for who in (1..=110u64).filter(|w| *w != candidate).take(count as usize) {
+			assert_ok!(Welati::endorse_candidate(RuntimeOrigin::signed(who), id, candidate));
+			endorsers.push(who);
+		}
+		endorsers
+	}
+
+	/// What `identity_kyc::renounce_citizenship` does in the runtime.
+	fn leave_citizenship(who: u64) {
+		assert_ok!(<pezpallet_tiki::Pezpallet<Test> as CitizenNftProvider<u64>>::burn_citizen_nft(
+			&who
+		));
+		<Welati as pezpallet_identity_kyc::types::OnCitizenshipRenounced<u64>>::on_citizenship_renounced(&who);
+	}
+
+	/// A leading candidate who leaves the register before the count used to make the count
+	/// fail for ever, the election stay open and the office never be contested again.
+	#[test]
+	fn a_winner_who_left_the_register_does_not_hold_the_election_open() {
+		ExtBuilder::default().build().execute_with(|| {
+			System::set_block_number(1);
+			for who in 1..=110u64 {
+				make_citizen(who);
+			}
+			let id = Welati::next_election_id();
+			assert_ok!(Welati::initiate_election(
+				RuntimeOrigin::root(),
+				ElectionType::Presidential,
+				None,
+				None
+			));
+			let winner = 7u64;
+			let endorsers = gather(id, winner, crate::mock::PresidentialEndorsements::get());
+			assert_ok!(Welati::register_candidate(
+				RuntimeOrigin::signed(winner),
+				id,
+				None,
+				endorsers
+			));
+			let election = Welati::active_elections(id).unwrap();
+			run_to_block(election.voting_start + 1);
+			for voter in 1..=60u64 {
+				assert_ok!(Welati::cast_vote(RuntimeOrigin::signed(voter), id, vec![winner], None));
+			}
+			run_to_block(election.end_block + 1);
+			leave_citizenship(winner);
+
+			assert_ok!(Welati::finalize_election(RuntimeOrigin::signed(99), id));
+			assert_eq!(OpenElection::<Test>::get(ElectionType::Presidential), None);
+			assert_ne!(
+				pezpallet_tiki::Pezpallet::<Test>::current_holder(&Tiki::Serok),
+				Some(winner)
+			);
+		});
+	}
+
+	/// Ayes from members who have since left the house no longer count.
+	#[test]
+	fn the_ayes_of_departed_members_do_not_carry_a_budget() {
+		ExtBuilder::default().build().execute_with(|| {
+			System::set_block_number(1);
+			add_parliament_member(1);
+			let id = Welati::next_proposal_id();
+			assert_ok!(Welati::submit_proposal(
+				RuntimeOrigin::signed(1),
+				b"Budget".to_vec().try_into().unwrap(),
+				b"x".to_vec().try_into().unwrap(),
+				CollectiveDecisionType::ParliamentSimpleMajority,
+				ProposalPriority::Normal,
+				Some(1_000_000),
+			));
+			let p = Welati::active_proposals(id).unwrap();
+			run_to_block(p.voting_starts_at + 1);
+			let threshold = p.threshold as u64;
+			for m in 1..=60u64 {
+				add_parliament_member(m);
+				assert_ok!(Welati::vote_on_proposal(
+					RuntimeOrigin::signed(m),
+					id,
+					VoteChoice::Aye,
+					None
+				));
+			}
+			for m in 1..=60u64 {
+				assert_ok!(pezpallet_tiki::Pezpallet::<Test>::internal_revoke_role(
+					&m,
+					Tiki::Parlementer
+				));
+			}
+			for m in 1001..=(1000 + threshold - 60) {
+				add_parliament_member(m);
+				assert_ok!(Welati::vote_on_proposal(
+					RuntimeOrigin::signed(m),
+					id,
+					VoteChoice::Aye,
+					None
+				));
+			}
+			assert_noop!(
+				Welati::finalize_proposal(RuntimeOrigin::signed(99), id),
+				Error::<Test>::ProposalStillOpen
+			);
+			assert_eq!(crate::ApprovedBudget::<Test>::get(), 0);
+		});
+	}
 }

@@ -161,6 +161,18 @@ mod duqat_fixture_tests {
 		assert!(!sig.verify(&[0x43u8; 256][..], &who));
 	}
 
+	// The fixture is the key `write_duqat_fixture` makes today. A key made before the generator
+	// learned to skip ids that read as an EC public key was refused by `verify`, which left the
+	// benchmark unable to run; a stale fixture fails here rather than in the benchmark.
+	#[test]
+	fn the_fixture_is_the_current_key_for_its_seed() {
+		let (_, who) = duqat_fixture();
+		let pair = duqat::Pair::from_seed(&[0x44; 32]);
+		assert_eq!(*include_bytes!("duqat_fixture/public.bin"), pair.public().0);
+		let id: &[u8; 32] = who.as_ref();
+		assert!(!duqat::is_classical_public_key(id));
+	}
+
 	/// `cargo test -p pezframe-benchmarking --features runtime-benchmarks write_duqat_fixture -- --ignored`
 	#[test]
 	#[ignore]

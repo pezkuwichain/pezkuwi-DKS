@@ -1815,16 +1815,14 @@ impl pezpallet_state_trie_migration::Config for Runtime {
 	type SignedDepositPerItem = MigrationSignedDepositPerItem;
 	type SignedDepositBase = MigrationSignedDepositBase;
 	type ControlOrigin = EnsureRoot<AccountId>;
-	// specific account for the migration, can trigger the signed migrations.
-	type SignedFilter = pezframe_system::EnsureSignedBy<MigController, AccountId>;
+	// Nobody may run signed migrations. This was upstream's controller key, an account of
+	// Parity's that no file here holds; a chain born on state version 1 has nothing to migrate,
+	// and Root can still drive one through `ControlOrigin` (audit 2026-12-17, WIRING-5).
+	type SignedFilter = pezframe_system::EnsureNever<AccountId>;
 
 	// Use same weights as bizinikiwi ones.
 	type WeightInfo = pezpallet_state_trie_migration::weights::BizinikiwiWeight<Runtime>;
 	type MaxKeyLen = MigrationMaxKeyLen;
-}
-
-pezframe_support::ord_parameter_types! {
-	pub const MigController: AccountId = AccountId::from(hex_literal::hex!("52bc71c1eca5353749542dfdf0af97bf764f9c2f44e860cd485f1cd86400f649"));
 }
 
 #[cfg(feature = "runtime-benchmarks")]

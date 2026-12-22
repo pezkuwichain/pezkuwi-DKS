@@ -122,6 +122,7 @@ impl crate::Config for Test {
 	type RelayRootsKept = RelayRootsKept;
 	type AssetHubParaId = AssetHubParaId;
 	type HubPoolsPalletId = HubPoolsPalletId;
+	type StakeMarkDeposit = pezframe_support::traits::ConstU128<10>;
 	type SlashDestination = SlashesTo<SlashDestinationAccount>;
 }
 

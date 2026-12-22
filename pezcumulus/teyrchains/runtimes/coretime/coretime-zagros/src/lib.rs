@@ -540,19 +540,33 @@ impl InstanceFilter<RuntimeCall> for ProxyType {
 	fn filter(&self, c: &RuntimeCall) -> bool {
 		match self {
 			ProxyType::Any => true,
-			ProxyType::NonTransfer => !matches!(
-				c,
-				RuntimeCall::Balances { .. } |
-				// `purchase`, `renew`, `transfer` and `purchase_credit` are pretty self explanatory.
-				RuntimeCall::Broker(pezpallet_broker::Call::purchase { .. }) |
-				RuntimeCall::Broker(pezpallet_broker::Call::renew { .. }) |
-				RuntimeCall::Broker(pezpallet_broker::Call::transfer { .. }) |
-				RuntimeCall::Broker(pezpallet_broker::Call::purchase_credit { .. }) |
-				// `pool` doesn't transfer, but it defines the account to be paid for contributions
-				RuntimeCall::Broker(pezpallet_broker::Call::pool { .. }) |
-				// `assign` is essentially a transfer of a region NFT
-				RuntimeCall::Broker(pezpallet_broker::Call::assign { .. })
-			),
+			// An allowlist, as on People and the Asset Hub (audit 2026-12-19, CAP-1). The deny-list
+			// it replaces left `PezkuwiXcm` open: `execute` withdrew the principal's HEZ and
+			// deposited it to the delegate. A pallet added to the runtime is closed to delegates
+			// until it is listed here.
+			ProxyType::NonTransfer => match c {
+				RuntimeCall::System(..)
+				| RuntimeCall::Utility(..)
+				| RuntimeCall::Multisig(..)
+				| RuntimeCall::Proxy(..)
+				| RuntimeCall::Session(..)
+				| RuntimeCall::CollatorSelection(..) => true,
+				// Only calls that spend nothing and hand nothing over. `purchase`, `renew`,
+				// `purchase_credit` and `enable_auto_renew` spend the principal's balance;
+				// `transfer` and `assign` hand a region over; `pool` names who is paid.
+				RuntimeCall::Broker(call) => matches!(
+					call,
+					pezpallet_broker::Call::partition { .. }
+						| pezpallet_broker::Call::interlace { .. }
+						| pezpallet_broker::Call::claim_revenue { .. }
+						| pezpallet_broker::Call::disable_auto_renew { .. }
+						| pezpallet_broker::Call::drop_region { .. }
+						| pezpallet_broker::Call::drop_contribution { .. }
+						| pezpallet_broker::Call::drop_history { .. }
+						| pezpallet_broker::Call::drop_renewal { .. }
+				),
+				_ => false,
+			},
 			ProxyType::CancelProxy => matches!(
 				c,
 				RuntimeCall::Proxy(pezpallet_proxy::Call::reject_announcement { .. })

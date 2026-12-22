@@ -144,6 +144,19 @@ pub trait EarnedRoleGranter<AccountId, Role> {
 	/// Award `role` to `who`. Already holding it is not an error: the caller is reporting that
 	/// a threshold was crossed, and a count that crossed it keeps going up.
 	fn grant_earned(who: &AccountId, role: Role) -> pezsp_runtime::DispatchResult;
+
+	/// Take `role` back from `who` if they hold it as earned, because what earned it is no
+	/// longer there. Held any other way -- appointed, elected -- it is not the caller's to undo,
+	/// and not holding it is not an error.
+	fn withdraw_earned(_who: &AccountId, _role: Role) -> pezsp_runtime::DispatchResult {
+		Ok(())
+	}
+
+	/// Whether `who` holds `role` already, however it came to them -- so a caller can tell a
+	/// role it awarded from one it found in place.
+	fn holds(_who: &AccountId, _role: Role) -> bool {
+		false
+	}
 }
 
 /// For runtimes and mocks where nothing awards earned roles.
@@ -190,6 +203,15 @@ pub trait OnRoleRevoked<AccountId> {
 
 impl<AccountId> OnRoleRevoked<AccountId> for () {
 	fn on_role_revoked(_: &AccountId, _: Tiki) {}
+}
+
+impl<AccountId, A: OnRoleRevoked<AccountId>, B: OnRoleRevoked<AccountId>> OnRoleRevoked<AccountId>
+	for (A, B)
+{
+	fn on_role_revoked(who: &AccountId, tiki: Tiki) {
+		A::on_role_revoked(who, tiki);
+		B::on_role_revoked(who, tiki);
+	}
 }
 
 #[pezframe_support::pezpallet]
@@ -1294,6 +1316,19 @@ pub mod pezpallet {
 		pub fn rebind_account(from: &T::AccountId, to: &T::AccountId) -> DispatchResult {
 			if let Some(nft) = CitizenNft::<T>::take(from) {
 				CitizenNft::<T>::insert(to, nft);
+				// The item itself moves too. Left with the retired key, it could not be burnt by
+				// the new one, so a reissued citizen could never renounce, and the retired --
+				// perhaps stolen -- key kept the token (audit 2026-12-17, GOV-4). Unlocked for
+				// the move only, as for a burn.
+				let collection = T::TikiCollectionId::get();
+				Self::unlock_nft_transfer(&collection, &nft)?;
+				pezpallet_nfts::Pezpallet::<T>::do_transfer(
+					collection,
+					nft,
+					to.clone(),
+					|_, _| Ok(()),
+				)?;
+				Self::lock_nft_transfer(&collection, &nft)?;
 			}
 			let held = UserTikis::<T>::take(from);
 			for tiki in held.iter() {
@@ -1761,6 +1796,19 @@ impl<T: Config> EarnedRoleGranter<T::AccountId, Tiki> for Pezpallet<T> {
 		RoleAssignmentTypeOf::<T>::insert(who, tiki, RoleAssignmentType::Earned);
 		Ok(())
 	}
+
+	fn withdraw_earned(who: &T::AccountId, tiki: Tiki) -> pezsp_runtime::DispatchResult {
+		if RoleAssignmentTypeOf::<T>::get(who, tiki) != Some(RoleAssignmentType::Earned)
+			|| !Self::has_tiki(who, &tiki)
+		{
+			return Ok(());
+		}
+		Self::internal_revoke_role(who, tiki)
+	}
+
+	fn holds(who: &T::AccountId, tiki: Tiki) -> bool {
+		Self::has_tiki(who, &tiki)
+	}
 }
 
 impl<T: Config> TikiProvider<T::AccountId> for Pezpallet<T> {
@@ -1896,6 +1944,11 @@ impl<T: Config> pezpallet_identity_kyc::types::CitizenNftProvider<T::AccountId> 
 		}
 		UserTikis::<T>::remove(who);
 		CitizenNft::<T>::remove(who);
+		// Nominations and removals pending against this account die with its citizenship, as
+		// they do with a single role in `internal_revoke_role`. Left behind, a re-admitted
+		// citizen would find them waiting (audit 2026-12-17, GOV-5). One key per tiki at most.
+		let _ = PendingTikis::<T>::clear_prefix(who, u32::MAX, None);
+		let _ = PendingRemovals::<T>::clear_prefix(who, u32::MAX, None);
 
 		// The NFT is soulbound, and `pezpallet-nfts` refuses to burn an item whose transfers
 		// are disabled -- `ItemLocked`, from the same attribute that makes it soulbound. So

@@ -3,75 +3,106 @@
 // Copyright (C) Dijital Kurdistan Tech Institute
 // SPDX-License-Identifier: Apache-2.0
 
-//! Phase 1 randomness: a participatory commit-reveal.
+//! Phase 1 randomness: a participatory commit-reveal, mixed with the relay's epoch randomness.
 //!
-//! `RandomnessFromOneEpochAgo` is computable by everyone an epoch ahead and can be nudged
-//! by whoever authors the epoch's last blocks -- both fatal for a draw whose whole value is
-//! that nobody can see it coming. Commit-reveal is unpredictable as long as one contributor
-//! is honest, which is enough to run on Zagros while ring-VRF lands in phase 2.
+//! Commit-reveal alone is not enough (audit 2026-12-17, STAKING-1): a member who is the only
+//! one to commit chooses the seed outright, and since the pool is public they can try
+//! preimages offline until the committee suits them; several committers choose among the
+//! orders they reveal in. So every draw also mixes in the relay's BABE randomness for the
+//! epoch the draw falls in (`RelayEntropy`), which nobody can know when they commit or reveal.
 //!
-//! A round belongs to exactly one era and has two non-overlapping halves: commits only in
-//! the first half, reveals only in the second. Without that split a member could wait for
+//! That value is public from the start of the epoch before -- relay epochs are an hour, so up
+//! to two hours before a draw -- and so is the commit-reveal seed once revealed. Either alone
+//! is harmless; together they are the draw. So a round is cut in three: commits in the first
+//! third of the era, reveals until its half, and nothing after. When the commit third closes
+//! each stratum's candidate list is frozen and the draw reads the frozen lists, so neither
+//! leaving the pool nor dropping eligibility afterwards can move anyone up a list (REG-7).
+//! Everything a committer or a member controls is fixed three hours before the draw, an hour
+//! before anybody can know the relay value it is mixed with.
+//!
+//! The relay value is one for the whole epoch, so the collator building a block cannot choose
+//! among values by choosing a relay parent, nor by leaving the key out of its proof: there is
+//! no draw without the value, and the next block draws with the same one. With it in, a round
+//! nobody committed to is drawn from it alone rather than refused, so the committee rotates
+//! even when no member commits (STAKING-3). What is left is BABE's own: the relay authors at
+//! the end of the epoch that fixes the value can each withhold their block. Ring-VRF in phase
+//! 2 removes that.
+//!
+//! A round belongs to exactly one era, and commits and reveals never overlap: commits only in
+//! the first third, reveals only after it. Without that split a member could wait for
 //! everyone else to reveal and then commit and reveal in the same block with a preimage
 //! chosen to land the seed where they want -- that is not withholding, it is picking the
 //! committee. The seed itself is spent the moment its era is drawn (see `sample.rs`):
 //! every preimage is public the instant it is revealed, so carrying a spent seed into
-//! another era would let anyone compute that era's committee in advance.
+//! another era would let anyone compute that era's committee in advance. The relay value is
+//! spent with it.
 
 use crate::*;
 use pezframe_support::weights::WeightMeter;
 use pezsp_io::hashing::blake2_256;
 
+/// Where a seed round stands within its era.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) enum Phase {
+	/// Commitments are taken and the pool is open.
+	Commit,
+	/// Reveals are taken; the pool and the candidate lists are frozen.
+	Reveal,
+	/// Nothing is taken until the era turns.
+	Quiet,
+}
+
 impl<T: Config> Pezpallet<T> {
-	/// The era a contribution made now is building a seed for, and whether that round's
-	/// commit half is still open.
-	fn round(now: BlockNumberFor<T>) -> (u32, bool) {
-		let half = T::EraLength::get() / 2u32.into();
-		let commit_open = now < EraStart::<T>::get().saturating_add(half);
-		(CurrentEra::<T>::get().saturating_add(1), commit_open)
+	/// Where the commit third and the reveal window end, counted from the era's start.
+	pub(crate) fn phase_ends() -> (BlockNumberFor<T>, BlockNumberFor<T>) {
+		let era = T::EraLength::get();
+		(era / 3u32.into(), era / 2u32.into())
 	}
 
-	/// Refuse a change to who is drawn once the seed can start to be seen.
+	/// The era a contribution made now is building a seed for, and where its round stands.
+	fn round(now: BlockNumberFor<T>) -> (u32, Phase) {
+		let start = EraStart::<T>::get();
+		let (commit_end, reveal_end) = Self::phase_ends();
+		let phase = if now < start.saturating_add(commit_end) {
+			Phase::Commit
+		} else if now < start.saturating_add(reveal_end) {
+			Phase::Reveal
+		} else {
+			Phase::Quiet
+		};
+		(CurrentEra::<T>::get().saturating_add(1), phase)
+	}
+
+	/// Refuse a change to the pool once its candidate lists are frozen.
 	///
-	/// The candidate lists are read when the era turns, and every reveal makes the seed
-	/// public a little more; after the last one anybody can compute the draw. If the pool
-	/// were still open then, a member holding several places in a stratum could try which of
-	/// them to withdraw -- or which new ones to add -- until the draw landed the seats on
-	/// theirs, and nine of twenty-seven seats stop finality. So the pool is fixed when the
-	/// commit half closes, while nobody yet knows anything about the seed, and opens again
-	/// when the era turns. What remains is giving up a place by losing what it stands on --
-	/// a stake, a citizenship -- which costs more than the seat it would steer.
-	///
-	/// Only a round that is building a seed closes it: one with a commitment still to reveal
-	/// or a reveal already mixed in. A round nobody committed to draws nothing, so there is
-	/// nothing to steer and no reason to keep anyone in or out.
+	/// The draw reads the lists frozen when the commit third closes (`freeze_candidates`).
+	/// A member who left after that would still be on them, and one who joined would not be
+	/// drawn, so the pool stays as it was frozen until the era turns. It opens again then.
 	pub(crate) fn ensure_pool_open() -> DispatchResult {
-		let (era, commit_open) = Self::round(pezframe_system::Pezpallet::<T>::block_number());
-		if commit_open {
-			return Ok(());
-		}
-		let seeding = NextSeed::<T>::get().is_some_and(|(_, e)| e == era)
-			|| SeedCommitments::<T>::iter_prefix(era).next().is_some();
-		ensure!(!seeding, Error::<T>::PoolClosedForTheDraw);
+		let (_, phase) = Self::round(pezframe_system::Pezpallet::<T>::block_number());
+		ensure!(phase == Phase::Commit, Error::<T>::PoolClosedForTheDraw);
 		Ok(())
 	}
 
 	pub(crate) fn do_commit_seed(who: T::AccountId, hash: [u8; 32]) -> DispatchResult {
 		ensure!(PoolMembers::<T>::contains_key(&who), Error::<T>::NotInPool);
-		let (era, commit_open) = Self::round(pezframe_system::Pezpallet::<T>::block_number());
+		let (era, phase) = Self::round(pezframe_system::Pezpallet::<T>::block_number());
 		// The commit half must close before any reveal is seen. Without that deadline a
 		// member could wait for everyone else to reveal, then commit and reveal in one
 		// block with a preimage chosen to land the seed where they want -- that is not
 		// withholding, it is picking the committee.
-		ensure!(commit_open, Error::<T>::CommitWindowClosed);
+		ensure!(phase == Phase::Commit, Error::<T>::CommitWindowClosed);
 		ensure!(!SeedCommitments::<T>::contains_key(era, &who), Error::<T>::AlreadyCommitted);
 		SeedCommitments::<T>::insert(era, &who, hash);
 		Ok(())
 	}
 
 	pub(crate) fn do_reveal_seed(who: T::AccountId, preimage: [u8; 32]) -> DispatchResult {
-		let (era, commit_open) = Self::round(pezframe_system::Pezpallet::<T>::block_number());
-		ensure!(!commit_open, Error::<T>::RevealWindowNotOpen);
+		let (era, phase) = Self::round(pezframe_system::Pezpallet::<T>::block_number());
+		ensure!(phase != Phase::Commit, Error::<T>::RevealWindowNotOpen);
+		// Reveals close well before anybody can know the relay value the seed is mixed with,
+		// so withholding a reveal cannot be decided against it.
+		ensure!(phase == Phase::Reveal, Error::<T>::RevealWindowClosed);
 		let commitment = SeedCommitments::<T>::take(era, &who).ok_or(Error::<T>::NoCommitment)?;
 		ensure!(blake2_256(&preimage) == commitment, Error::<T>::BadReveal);
 
@@ -88,6 +119,25 @@ impl<T: Config> Pezpallet<T> {
 			*slot = Some((blake2_256(&buf), era));
 		});
 		Ok(())
+	}
+
+	/// Note the relay's randomness for the epoch this People block's relay parent is in.
+	///
+	/// Called by the runtime once per block from the verified relay state proof.
+	pub fn note_relay_entropy(randomness: [u8; 32]) {
+		RelayEntropy::<T>::put((randomness, pezframe_system::Pezpallet::<T>::block_number()));
+	}
+
+	/// The relay value noted by this block or the previous one, if either did.
+	///
+	/// A draw at the era turn runs in `on_initialize`, before this block's own proof is read,
+	/// so there the freshest value is the previous block's; `force_new_era` runs after it and
+	/// finds this block's. Anything older is not used: everybody has seen it.
+	pub(crate) fn fresh_relay_entropy() -> Option<[u8; 32]> {
+		let now = pezframe_system::Pezpallet::<T>::block_number();
+		RelayEntropy::<T>::get()
+			.filter(|(_, noted)| noted.saturating_add(1u32.into()) >= now)
+			.map(|(randomness, _)| randomness)
 	}
 
 	/// Most commitments one `on_idle` pass clears, however much weight it is given.
@@ -170,19 +220,17 @@ impl<T: Config> pezkuwi_tnpos_primitives::sortition::Sortition<T::AccountId>
 		k: u32,
 		salt: &[u8],
 	) -> Option<Vec<T::AccountId>> {
-		// No contribution this era means no draw. Refusing degrades the committee; the
-		// alternative -- a predictable fallback seed -- would hand the draw to whoever
-		// stayed silent.
-		//
-		// A seed belongs to one era. An era with no round of its own draws nothing rather
-		// than reusing a value everyone can already compute.
-		let (base, seed_era) = NextSeed::<T>::get()?;
-		if seed_era != era {
-			return None;
-		}
-		let mut buf = [0u8; 36];
-		buf[..32].copy_from_slice(&base);
-		buf[32..].copy_from_slice(&era.to_le_bytes());
+		// A seed belongs to one era: reveals made for another round are not used, so a
+		// value everyone can already compute is never drawn from again.
+		let revealed = NextSeed::<T>::get().filter(|(_, e)| *e == era).map(|(seed, _)| seed);
+		// No relay value, no draw. The reveals alone are what a sole committer chooses, and
+		// the collator building the block decides whether the proof carries the value: a
+		// draw that went ahead without it would hand that collator the choice.
+		let relay = Pezpallet::<T>::fresh_relay_entropy()?;
+		let mut buf = [0u8; 68];
+		buf[..32].copy_from_slice(&revealed.unwrap_or([0u8; 32]));
+		buf[32..36].copy_from_slice(&era.to_le_bytes());
+		buf[36..].copy_from_slice(&relay);
 		let seed = blake2_256(&buf);
 		let mut domain = alloc::vec::Vec::with_capacity(1 + salt.len());
 		domain.push(stratum as u8);

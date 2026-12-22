@@ -38,15 +38,40 @@ impl<T: Config> Pezpallet<T> {
 			.collect()
 	}
 
+	/// Freeze every stratum's candidates for `era`'s draw (see `FrozenCandidates`).
+	pub(crate) fn freeze_candidates(era: u32) {
+		let lists = Strata::<T>::get()
+			.iter()
+			.map(|c| (c.id, BoundedVec::truncate_from(Self::candidates(c.id))))
+			.collect::<Vec<_>>();
+		let regions = lists
+			.iter()
+			.find(|(id, _)| *id == StratumId::Geography)
+			.map(|(_, list)| {
+				list.iter()
+					.filter_map(|who| T::Scores::region_of(who).map(|r| (who.clone(), r)))
+					.collect::<Vec<_>>()
+			})
+			.unwrap_or_default();
+		FrozenRegions::<T>::put((era, BoundedVec::truncate_from(regions)));
+		FrozenCandidates::<T>::put((era, BoundedVec::truncate_from(lists)));
+	}
+
 	/// The geography stratum's candidates, grouped by region and in index order.
 	///
 	/// Sorted so the rotation below is a function of the era and the regions present, and not
 	/// of whatever order the pool happens to iterate in -- storage order is not something a
 	/// reader can reproduce, and a seat allocation nobody can reproduce is not auditable.
-	fn group_by_region(pool: &[T::AccountId]) -> Vec<(u8, Vec<T::AccountId>)> {
+	///
+	/// `region_of` is the region each held at the freeze where the list is frozen, and the live
+	/// one where it is not.
+	fn group_by_region(
+		pool: &[T::AccountId],
+		region_of: impl Fn(&T::AccountId) -> Option<u8>,
+	) -> Vec<(u8, Vec<T::AccountId>)> {
 		let mut groups: Vec<(u8, Vec<T::AccountId>)> = Vec::new();
 		for who in pool.iter().cloned() {
-			let Some(region) = T::Scores::region_of(&who) else { continue };
+			let Some(region) = region_of(&who) else { continue };
 			match groups.iter_mut().find(|(r, _)| *r == region) {
 				Some((_, members)) => members.push(who),
 				None => groups.push((region, alloc::vec![who])),
@@ -89,9 +114,12 @@ impl<T: Config> Pezpallet<T> {
 	pub(crate) fn do_seat_committee() -> Result<Seating, Error<T>> {
 		let outcome = Self::try_seat_committee();
 		// The round is spent whether or not it produced a committee. Its preimages are
-		// public now, so carrying the value into another era would draw from a seed anyone
-		// can recompute.
+		// public now, and so is the relay value, so carrying either into another draw would
+		// draw from a seed anyone can recompute. The frozen lists belong to this draw too.
 		NextSeed::<T>::kill();
+		RelayEntropy::<T>::kill();
+		FrozenCandidates::<T>::kill();
+		FrozenRegions::<T>::kill();
 		outcome
 	}
 
@@ -103,13 +131,42 @@ impl<T: Config> Pezpallet<T> {
 		// filtered list -- and when the two disagreed the draw came back short and the whole
 		// era failed. Members deregistering their keys was enough to do it. Judging and
 		// drawing from the same list means they cannot disagree.
-		let pools: Vec<Vec<T::AccountId>> = strata.iter().map(|c| Self::candidates(c.id)).collect();
+		//
+		// The lists frozen when the commit third closed, where there are some for this era;
+		// `force_new_era` between eras has none and reads them live.
+		let era = CurrentEra::<T>::get().saturating_add(1);
+		let frozen = FrozenCandidates::<T>::get().filter(|(e, _)| *e == era).map(|(_, l)| l);
+		let pools: Vec<Vec<T::AccountId>> = strata
+			.iter()
+			.map(|c| {
+				frozen
+					.as_ref()
+					.and_then(|f| f.iter().find(|(id, _)| *id == c.id))
+					// A ban takes effect at once, frozen list or not: an offence after the freeze
+					// is not something a member can bring on themselves for free, so dropping the
+					// banned cannot be used to move anyone up a list.
+					.map(|(_, list)| {
+						let now = CurrentEra::<T>::get();
+						list.iter()
+							.filter(|who| Banned::<T>::get(who).map_or(true, |until| now >= until))
+							.cloned()
+							.collect()
+					})
+					.unwrap_or_else(|| Self::candidates(c.id))
+			})
+			.collect();
+		let frozen_regions =
+			FrozenRegions::<T>::get().filter(|(e, _)| *e == era).map(|(_, regions)| regions);
 		let by_region = Self::group_by_region(
 			strata
 				.iter()
 				.position(|c| c.id == StratumId::Geography)
 				.map(|i| pools[i].as_slice())
 				.unwrap_or(&[]),
+			|who| match &frozen_regions {
+				Some(regions) => regions.iter().find(|(w, _)| w == who).map(|(_, r)| *r),
+				None => T::Scores::region_of(who),
+			},
 		);
 
 		let sizes: Vec<u32> = strata
@@ -140,7 +197,6 @@ impl<T: Config> Pezpallet<T> {
 			| InvariantError::FloorTooLow => Error::<T>::UnseatableConfiguration,
 		})?;
 
-		let era = CurrentEra::<T>::get().saturating_add(1);
 		let mut committee = Vec::with_capacity(seating.n as usize);
 		for cfg in seating.seated.iter() {
 			let pool = strata

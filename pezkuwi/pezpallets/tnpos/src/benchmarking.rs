@@ -83,9 +83,9 @@ mod benchmarks {
 
 		// Move past the commit half so the reveal window is open; `do_reveal_seed` refuses
 		// a reveal while commits are still being accepted.
-		let half = T::EraLength::get() / 2u32.into();
+		let (commit_end, _) = Pezpallet::<T>::phase_ends();
 		pezframe_system::Pezpallet::<T>::set_block_number(
-			EraStart::<T>::get().saturating_add(half),
+			EraStart::<T>::get().saturating_add(commit_end),
 		);
 
 		#[extrinsic_call]
@@ -142,6 +142,7 @@ mod benchmarks {
 		// The seed carries the era it belongs to, and `select` refuses a mismatch.
 		let era = CurrentEra::<T>::get().saturating_add(1);
 		NextSeed::<T>::put(([1u8; 32], era));
+		Pezpallet::<T>::note_relay_entropy([2u8; 32]);
 
 		#[block]
 		{
@@ -223,6 +224,7 @@ mod benchmarks {
 
 		let era = CurrentEra::<T>::get().saturating_add(1);
 		NextSeed::<T>::put(([1u8; 32], era));
+		Pezpallet::<T>::note_relay_entropy([2u8; 32]);
 		Pezpallet::<T>::do_seat_committee().expect("nine full strata must seat");
 
 		let victim = CurrentCommittee::<T>::get()[0].clone();

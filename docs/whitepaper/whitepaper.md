@@ -632,11 +632,16 @@ The first, for stake on the Asset Hub, needs nobody's word: anyone may submit a 
 reaches the account's bond under a relay block this chain has kept, and the proof either hashes
 to that block or is refused. It is free when it changes what is recorded, so a fall in somebody
 else's stake is as cheap to report as a rise in one's own, and it overrides any figure a notary
-has filed. The second, which also covers direct staking on the relay chain, is a notary's
+has filed. An account that proves its own stake locks 1 HEZ behind it, and the stake then counts
+as still there without anyone confirming it again. Whoever proves that the stake has since fallen by
+more than one percent is paid that HEZ, so a stake withdrawn the day after its proof is worth
+someone's while to report. An account that tells its own fall keeps the deposit, and has it back
+when it proves the stake gone. A stake with no deposit behind it, or a figure that was not proven, is confirmed
+only as of when it was written. The second, which also covers direct staking on the relay chain, is a notary's
 report. A notary must first lock 50,000 HEZ as a bond, and a report waits an hour before it
 counts. In that hour any member of the council can freeze it, and the court or the council can
-then hand the bond to the treasury. Either way the twelve-month clock counts only up to
-fourteen days past the newest confirmation. If confirmations stop, the multiplier stops with
+then hand the bond to the treasury. For anything not standing on such a deposit, the twelve-month
+clock counts only up to fourteen days past the newest confirmation. If confirmations stop, the multiplier stops with
 them, rather than climbing on data nobody is checking any more.
 
 
@@ -796,13 +801,20 @@ no charge, on an answer the chain holds itself — a stratum no longer drawn fro
 or a gate that says no. Nobody can be removed because a notary's report is late, because a
 report from another chain left them out, or while they are still serving out the tenure period.
 
-The draw is seeded by commit–reveal across the era: commitments in the first half, reveals in
-the second, each era's seed derived from the previous one and the revealed preimage. No
-single participant chooses the seed, and the seed for an era does not exist until that era
-is underway. Who can be drawn is fixed before the seed can be seen: from the close of the
-commit half until the era turns, nobody may join the pool, leave it, switch stratum or
-withdraw keys — otherwise a member holding several places could keep or drop them after the
-reveals until the draw landed on theirs.
+The draw is seeded by commit–reveal — commitments in the first third of the era, reveals until
+its half — mixed with the relay chain's BABE randomness for the epoch the draw falls in. The
+reveals alone would not do: a member who is the only one to commit could try preimages against
+the public pool until the committee suited them. The relay value is public from the start of
+the epoch before, up to two hours ahead, so everything a committer or a member controls is fixed
+three hours before the draw: when the commit third closes, each stratum's candidate list is
+frozen and the draw reads the frozen lists (less anyone banned since), and from then until the
+era turns nobody may join the pool, leave it, switch stratum or withdraw keys. Dropping one's own
+eligibility after the freeze moves nobody up a list. There is no draw without the relay value;
+it is one value for the whole epoch, so the collator building a block cannot choose among values
+by choosing a relay parent or by leaving it out of its proof. An era nobody committed to is drawn
+from the relay value alone, so the committee rotates whether or not anyone commits. What remains
+is BABE's own: relay authors at the end of the epoch that fixes the value can withhold their
+blocks. Ring-VRF removes that in phase 2.
 
 ### 7.3 The floors that refuse to seat a weak committee
 
@@ -840,7 +852,10 @@ never shortened, and removal from the committee is immediate.
 Economic slashing is the Asset Hub's business, and **nothing is burned**. Slashed HEZ is
 resolved to the treasury. Burning an inflating token would hand the confiscated value to
 everyone still holding it — a quiet dividend paid by the victim to the bystanders. A penalty
-should become something the state can spend.
+should become something the state can spend. A validator that has no exposure is charged on what it has bonded, unbonding
+included, and its slash is applied as soon as the offence is processed rather than deferred;
+what it has unbonding stays locked while it validates and for one era after, so an offence
+still travelling from the relay finds the stake where it was.
 
 ---
 
@@ -1137,7 +1152,9 @@ than by an audit after the fact.
 The incentive pot is distributed per epoch, weighted by trust: a citizen's share is their
 trust score over the network's total active trust, times the epoch's pool. Ten percent of each
 epoch is reserved for holders of role badges. Unclaimed rewards are clawed back after a week
-so that the pool cannot silently drain into abandoned accounts.
+so that the pool cannot silently drain into abandoned accounts. The pot keeps PEZ's minimum
+balance on the Asset Hub and pays nothing smaller than it, because a payment the Asset Hub
+would refuse must not be recorded as paid.
 
 No office signs a citizen's reward. It is claimed, and the arithmetic is the authority.
 

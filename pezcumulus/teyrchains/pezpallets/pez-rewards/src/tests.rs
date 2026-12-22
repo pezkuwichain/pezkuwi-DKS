@@ -741,3 +741,28 @@ mod closed_months {
 		});
 	}
 }
+
+// Audit 2026-12-17, MONEY-3: the pot keeps its minimum, and a payment the pot's chain would refuse
+// is not recorded as made.
+#[test]
+fn the_pots_minimum_is_never_offered_and_a_payment_under_it_is_not_made() {
+	new_test_ext().execute_with(|| {
+		PayoutMinimum::set(1_000);
+		start();
+		fund(1_001_000);
+		set_trust(1, 1);
+		set_trust(2, 999);
+		finalize_current_epoch();
+		let pool = PezRewards::epoch_reward_pools(0).expect("finalised");
+		let offered = 1_001_000 - 1_000;
+		let citizens = offered - offered * crate::PARLIAMENTARY_REWARD_PERCENT / 100;
+		assert_eq!(pool.reward_per_trust_point, citizens / 1_000);
+		// One point is owed less than the pot can pay out.
+		assert!(PezRewards::entitlement(&1, 0) < 1_000);
+		assert_noop!(
+			PezRewards::claim_reward(RuntimeOrigin::signed(1), 0),
+			Error::<Test>::BelowPayoutMinimum
+		);
+		assert_ok!(PezRewards::claim_reward(RuntimeOrigin::signed(2), 0));
+	});
+}

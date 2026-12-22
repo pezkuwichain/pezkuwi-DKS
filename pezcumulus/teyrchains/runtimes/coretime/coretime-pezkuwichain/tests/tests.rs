@@ -146,3 +146,112 @@ fn xcm_payment_api_works() {
 		WeightToFee,
 	>();
 }
+
+// Audit 2026-12-19, CAP-1: a NonTransfer delegate moves none of the principal's value.
+mod a_non_transfer_proxy_moves_nothing {
+	use coretime_pezkuwichain_runtime::{
+		Balances, Proxy, ProxyType, Runtime, RuntimeCall, RuntimeEvent, RuntimeOrigin, System,
+	};
+	use pezframe_support::{assert_ok, traits::InstanceFilter, weights::Weight};
+	use pezsp_runtime::BuildStorage;
+	use testnet_teyrchains_constants::pezkuwichain::currency::UNITS;
+	use teyrchains_common::AccountId;
+	use xcm::latest::prelude::*;
+
+	fn alice() -> AccountId {
+		AccountId::from([1u8; 32])
+	}
+	fn bob() -> AccountId {
+		AccountId::from([2u8; 32])
+	}
+
+	#[test]
+	fn value_moving_calls_are_refused() {
+		let xcm: Xcm<RuntimeCall> = Xcm(vec![]);
+		let calls = vec![
+			RuntimeCall::Balances(pezpallet_balances::Call::transfer_keep_alive {
+				dest: bob().into(),
+				value: 1,
+			}),
+			RuntimeCall::PezkuwiXcm(pezpallet_xcm::Call::execute {
+				message: Box::new(xcm::VersionedXcm::from(xcm)),
+				max_weight: Weight::zero(),
+			}),
+			RuntimeCall::Broker(pezpallet_broker::Call::purchase { price_limit: 1 }),
+			RuntimeCall::Broker(pezpallet_broker::Call::renew { core: 0 }),
+			RuntimeCall::Broker(pezpallet_broker::Call::purchase_credit {
+				amount: 1,
+				beneficiary: bob(),
+			}),
+			RuntimeCall::Broker(pezpallet_broker::Call::enable_auto_renew {
+				core: 0,
+				task: 1000,
+				workload_end_hint: None,
+			}),
+		];
+		for call in calls {
+			assert!(!ProxyType::NonTransfer.filter(&call), "a delegate could make {call:?}");
+		}
+	}
+
+	#[test]
+	fn the_principals_own_business_is_allowed() {
+		let calls = vec![
+			RuntimeCall::System(pezframe_system::Call::remark { remark: vec![] }),
+			RuntimeCall::Broker(pezpallet_broker::Call::drop_history { when: 0 }),
+		];
+		for call in calls {
+			assert!(ProxyType::NonTransfer.filter(&call), "a delegate could not make {call:?}");
+		}
+	}
+
+	// The audit's proof of the theft, end to end: the delegate's XCM program is refused and
+	// both balances stay where they were.
+	#[test]
+	fn an_xcm_program_cannot_carry_the_principals_hez_away() {
+		let mut t = pezframe_system::GenesisConfig::<Runtime>::default().build_storage().unwrap();
+		pezpallet_balances::GenesisConfig::<Runtime> {
+			balances: vec![(alice(), 1_000 * UNITS), (bob(), 10 * UNITS)],
+			..Default::default()
+		}
+		.assimilate_storage(&mut t)
+		.unwrap();
+		pezframe_support::__private::pezsp_io::TestExternalities::new(t).execute_with(|| {
+			System::set_block_number(1);
+			assert_ok!(Proxy::add_proxy(
+				RuntimeOrigin::signed(alice()),
+				bob().into(),
+				ProxyType::NonTransfer,
+				0
+			));
+			let msg: Xcm<RuntimeCall> = Xcm(vec![
+				WithdrawAsset((Parent, 900 * UNITS).into()),
+				DepositAsset {
+					assets: AllCounted(1).into(),
+					beneficiary: AccountId32 { network: None, id: bob().into() }.into(),
+				},
+			]);
+			let call = RuntimeCall::PezkuwiXcm(pezpallet_xcm::Call::execute {
+				message: Box::new(xcm::VersionedXcm::from(msg)),
+				max_weight: Weight::from_parts(100_000_000_000, 1_000_000),
+			});
+			let (alice_before, bob_before) =
+				(Balances::free_balance(alice()), Balances::free_balance(bob()));
+			assert_ok!(Proxy::proxy(
+				RuntimeOrigin::signed(bob()),
+				alice().into(),
+				None,
+				Box::new(call)
+			));
+			let refused = System::events().into_iter().any(|r| {
+				matches!(
+					r.event,
+					RuntimeEvent::Proxy(pezpallet_proxy::Event::ProxyExecuted { result: Err(_) })
+				)
+			});
+			assert!(refused, "the delegate's XCM program ran");
+			assert_eq!(Balances::free_balance(alice()), alice_before);
+			assert_eq!(Balances::free_balance(bob()), bob_before);
+		});
+	}
+}

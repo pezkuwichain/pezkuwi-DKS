@@ -116,6 +116,10 @@ pub mod pezpallet {
 	/// a pool and its account. Measured at about 6 KiB on Zagros; a large state deepens the
 	/// tries, not by an order of magnitude.
 	pub const MAX_PROOF_KIB: u32 = 64;
+	/// A proven stake below the recorded one by more than one part in this many has fallen,
+	/// for the deposit behind a mark. Under it the drop is a pool's rounding moving as members
+	/// come and go, which the account did nothing to cause.
+	pub const FALL_TOLERANCE_DIVISOR: u128 = 100;
 	pub const PRUNE_RELAY_ROOTS_PER_BLOCK: u32 = 4;
 
 	/// The size of a stake proof, in whole KiB, which is what its weight is measured by.
@@ -227,6 +231,18 @@ pub mod pezpallet {
 				ensure!(
 					CachedStakingDetails::<T>::contains_key(&who, StakingSource::AssetHub),
 					"the hub is marked as reporting a stake that is not recorded"
+				);
+			}
+
+			// A deposit is held for a mark, and is actually reserved.
+			for (who, deposit) in StakeMarkDeposits::<T>::iter() {
+				ensure!(
+					ReportedByChain::<T>::contains_key(&who),
+					"a stake mark deposit is held with no mark"
+				);
+				ensure!(
+					T::Currency::reserved_balance(&who) >= deposit,
+					"a stake mark deposit is recorded but not actually reserved"
 				);
 			}
 
@@ -399,6 +415,15 @@ pub mod pezpallet {
 		/// The hub's nomination-pools pallet id, from which a pool's bonded account derives.
 		#[pezpallet::constant]
 		type HubPoolsPalletId: Get<pezframe_support::PalletId>;
+
+		/// What an account puts up for its proven stake to count as still there unconfirmed.
+		///
+		/// `ReportedByChain` stops the clock from ageing: no proof means no change. That holds
+		/// only if somebody proves a change, and nobody hurries to prove a fall in somebody
+		/// else's stake for nothing. This is the something: reserved from the account when it is
+		/// marked, and paid to whoever then proves its stake has fallen.
+		#[pezpallet::constant]
+		type StakeMarkDeposit: Get<BalanceOf<Self>>;
 	}
 
 	/// Balance type of `T::Currency` (the noter bond currency) — distinct from
@@ -558,13 +583,23 @@ pub mod pezpallet {
 
 	/// Accounts whose stake has been proven from the hub's own state.
 	///
-	/// A change on the hub can be proven here by anyone, free of charge, so for these accounts
-	/// no proof means no change: their duration clock is current without anybody re-confirming
-	/// unchanged stake. A noter's three-day confirmations were what kept every other clock
+	/// A change on the hub can be proven here by anyone, free of charge, and a fall proven by
+	/// anybody but the account itself earns them the account's `StakeMarkDeposits`, so for
+	/// these accounts no proof means no change: their duration clock is current without
+	/// anybody re-confirming unchanged stake. A noter's three-day confirmations were what kept every other clock
 	/// running, and at forty million they do not fit in the chain.
 	#[pezpallet::storage]
 	pub type ReportedByChain<T: Config> =
 		StorageMap<_, Blake2_128Concat, T::AccountId, (), OptionQuery>;
+
+	/// The deposit held behind each account's `ReportedByChain` mark.
+	///
+	/// A mark is believed only while its deposit is here; one set before deposits were taken
+	/// ages like any other confirmation until the stake is proven again (audit 2026-12-17,
+	/// MONEY-1).
+	#[pezpallet::storage]
+	pub type StakeMarkDeposits<T: Config> =
+		StorageMap<_, Blake2_128Concat, T::AccountId, BalanceOf<T>, OptionQuery>;
 
 	/// How many times a pending update for this account and source has been frozen.
 	///
@@ -655,6 +690,11 @@ pub mod pezpallet {
 		NoterSlashed { who: T::AccountId, amount: BalanceOf<T> },
 		/// Governance ruled a noter's open disputes unfounded; the bond is free again.
 		NoterDisputesDismissed { who: T::AccountId, dismissed: u32 },
+		/// A proven stake will count as still there until a change is proven; `deposit` is
+		/// held for whoever proves it has fallen.
+		StakeMarked { who: T::AccountId, deposit: BalanceOf<T> },
+		/// Somebody proved `who`'s stake fell and was paid the deposit behind its mark.
+		StakeMarkForfeited { who: T::AccountId, reporter: T::AccountId, amount: BalanceOf<T> },
 	}
 
 	#[pezpallet::error]
@@ -980,10 +1020,13 @@ pub mod pezpallet {
 		///
 		/// Free when it changes what is recorded, charged when it does not. A change is worth
 		/// telling, so anybody can afford to tell it -- including a fall in somebody else's
-		/// stake, which its owner would not hurry to report; repeating what is already known is
-		/// what a fee is for.
+		/// stake, which its owner would not hurry to report, and which pays the teller the
+		/// deposit behind the account's mark; repeating what is already known is what a fee is
+		/// for, and confirms the stake as of now.
 		#[pezpallet::call_index(8)]
-		#[pezpallet::weight(T::WeightInfo::prove_stake(proof_kib(relay_proof, hub_proof)))]
+		#[pezpallet::weight(T::WeightInfo::prove_stake(proof_kib(relay_proof, hub_proof))
+			// The mark and its deposit: reserve, or pay a reporter across two accounts.
+			.saturating_add(T::DbWeight::get().reads_writes(4, 5)))]
 		pub fn prove_stake(
 			origin: OriginFor<T>,
 			who: T::AccountId,
@@ -991,7 +1034,7 @@ pub mod pezpallet {
 			relay_proof: Vec<Vec<u8>>,
 			hub_proof: Vec<Vec<u8>>,
 		) -> DispatchResultWithPostInfo {
-			ensure_signed(origin)?;
+			let teller = ensure_signed(origin)?;
 			ensure!(
 				proof_kib(&relay_proof, &hub_proof) <= MAX_PROOF_KIB,
 				Error::<T>::ProofTooLarge
@@ -1027,12 +1070,32 @@ pub mod pezpallet {
 				nominations_count: stake.nominations,
 				unlocking_chunks_count: stake.unlocking_chunks,
 			};
-			let changed = CachedStakingDetails::<T>::get(&who, StakingSource::AssetHub)
-				.map_or(!staked.is_zero(), |recorded| recorded != proven);
-			if !staked.is_zero() {
-				ReportedByChain::<T>::insert(&who, ());
+			let recorded = CachedStakingDetails::<T>::get(&who, StakingSource::AssetHub);
+			let changed = recorded.as_ref().map_or(!staked.is_zero(), |r| *r != proven);
+			// A fall the account did not tell itself is what the deposit is for. Within the
+			// tolerance it is a pool's rounding, not the account's doing.
+			let fell = recorded.as_ref().map_or(false, |r| {
+				let floor =
+					r.staked_amount.saturating_sub(r.staked_amount / FALL_TOLERANCE_DIVISOR.into());
+				staked < floor
+			});
+			if fell && teller != who {
+				Self::forfeit_stake_mark(&who, &teller);
 			}
+			// The deposit is the account's to put up: a mark is set only on its own proof, and
+			// a mark it already holds carries over to what is now proven.
+			let mark = teller == who || StakeMarkDeposits::<T>::contains_key(&who);
 			if !changed {
+				if !staked.is_zero() {
+					LastConfirmed::<T>::insert(
+						&who,
+						StakingSource::AssetHub,
+						pezframe_system::Pezpallet::<T>::block_number(),
+					);
+					if mark {
+						Self::mark_stake(&who);
+					}
+				}
 				return Ok(Pays::Yes.into());
 			}
 			// What the hub's state says supersedes what a noter said it would.
@@ -1044,6 +1107,9 @@ pub mod pezpallet {
 				stake.nominations,
 				stake.unlocking_chunks,
 			);
+			if !staked.is_zero() && mark {
+				Self::mark_stake(&who);
+			}
 			Ok(Pays::No.into())
 		}
 	}
@@ -1226,7 +1292,7 @@ pub mod pezpallet {
 				LastConfirmed::<T>::remove(who, source);
 				// Nothing left on the hub for it to speak for, whoever said so.
 				if source == StakingSource::AssetHub {
-					ReportedByChain::<T>::remove(who);
+					Self::unmark_stake(who);
 				}
 
 				let remaining = Self::total_cached_stake(who);
@@ -1245,6 +1311,12 @@ pub mod pezpallet {
 			} else {
 				let details =
 					StakingDetails { staked_amount, nominations_count, unlocking_chunks_count };
+				// A deposit stands behind a figure proven from the hub. Any other figure --
+				// a noter's, governance's -- is not that, and a later proof against it would
+				// pay out for a fall that never happened; `prove_stake` re-marks its own.
+				if source == StakingSource::AssetHub {
+					Self::unmark_stake(who);
+				}
 				CachedStakingDetails::<T>::insert(who, source, details);
 				LastConfirmed::<T>::insert(
 					who,
@@ -1364,6 +1436,54 @@ pub mod pezpallet {
 				.saturating_add(db.reads_writes(1, 2).saturating_mul(announced.into()))
 		}
 
+		/// Mark `who`'s proven stake as still there until a change is proven, if it can put up
+		/// the deposit. One that cannot is not marked: its confirmation ages like a noter's,
+		/// and proving the stake again confirms it afresh.
+		fn mark_stake(who: &T::AccountId) {
+			if StakeMarkDeposits::<T>::contains_key(who) {
+				return;
+			}
+			let deposit = T::StakeMarkDeposit::get();
+			if T::Currency::reserve(who, deposit).is_err() {
+				// A mark from before deposits were taken is not believed without one.
+				ReportedByChain::<T>::remove(who);
+				return;
+			}
+			StakeMarkDeposits::<T>::insert(who, deposit);
+			ReportedByChain::<T>::insert(who, ());
+			Self::deposit_event(Event::StakeMarked { who: who.clone(), deposit });
+		}
+
+		/// Take the mark off with nothing owed: the deposit goes back to the account.
+		///
+		/// There is no call for an account to do this at will. It could watch for a proof of
+		/// its fall and get in first; telling the fall itself, or that the stake is gone, is
+		/// the way out, and that corrects the record the deposit was standing behind.
+		fn unmark_stake(who: &T::AccountId) {
+			ReportedByChain::<T>::remove(who);
+			if let Some(deposit) = StakeMarkDeposits::<T>::take(who) {
+				T::Currency::unreserve(who, deposit);
+			}
+		}
+
+		/// Take the mark off because `reporter` proved the stake behind it fell: the deposit
+		/// is theirs.
+		fn forfeit_stake_mark(who: &T::AccountId, reporter: &T::AccountId) {
+			ReportedByChain::<T>::remove(who);
+			let Some(deposit) = StakeMarkDeposits::<T>::take(who) else { return };
+			// Whatever could not be moved is released rather than left reserved with no record
+			// of it.
+			let unpaid =
+				T::Currency::repatriate_reserved(who, reporter, deposit, BalanceStatus::Free)
+					.unwrap_or(deposit);
+			T::Currency::unreserve(who, unpaid);
+			Self::deposit_event(Event::StakeMarkForfeited {
+				who: who.clone(),
+				reporter: reporter.clone(),
+				amount: deposit.saturating_sub(unpaid),
+			});
+		}
+
 		/// The block the duration multiplier may count up to for `who`.
 		///
 		/// Now, while the newest confirmation of any of the account's sources is within
@@ -1383,7 +1503,9 @@ pub mod pezpallet {
 		/// Asset Hub reports itself is confirmed now.
 		pub fn newest_confirmation(who: &T::AccountId) -> Option<BlockNumberFor<T>> {
 			// The hub reports every change, so what it last said is still what is there.
-			if ReportedByChain::<T>::contains_key(who) {
+			// The deposit is the mark that counts (a deposit is never held without a mark, see
+			// `try_state`); one read, as the weights of every reader of this were measured with.
+			if StakeMarkDeposits::<T>::contains_key(who) {
 				return Some(pezframe_system::Pezpallet::<T>::block_number());
 			}
 			LastConfirmed::<T>::iter_prefix_values(who)

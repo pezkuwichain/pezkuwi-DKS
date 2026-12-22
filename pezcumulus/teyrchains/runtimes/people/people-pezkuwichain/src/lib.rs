@@ -340,7 +340,7 @@ parameter_types! {
 
 impl pezcumulus_pezpallet_teyrchain_system::Config for Runtime {
 	type RuntimeEvent = RuntimeEvent;
-	type OnSystemEvent = ();
+	type OnSystemEvent = NoteRelayEntropy;
 	type SelfParaId = teyrchain_info::Pezpallet<Runtime>;
 	type OutboundXcmpMessageSource = XcmpQueue;
 	type DmpQueue = pezframe_support::traits::EnqueueWithOrigin<MessageQueue, RelayOrigin>;
@@ -352,6 +352,29 @@ impl pezcumulus_pezpallet_teyrchain_system::Config for Runtime {
 	type WeightInfo = weights::pezcumulus_pezpallet_teyrchain_system::WeightInfo<Runtime>;
 	type RelayParentOffset = ConstU32<0>;
 	type SchedulingSignatureVerifier = ();
+}
+
+/// Hands TNPoS the relay's epoch randomness from the verified relay state proof, every block.
+///
+/// The committee draw mixes it in so that no member who commits a seed can know the outcome
+/// in advance (see `pezpallet_tnpos::seed`). It is one value for a whole relay epoch, so the
+/// collator building a block cannot pick among values by picking a relay parent or by leaving
+/// the key out. Collators put this key into every proof.
+pub struct NoteRelayEntropy;
+impl pezcumulus_pezpallet_teyrchain_system::OnSystemEvent for NoteRelayEntropy {
+	fn on_validation_data(_: &pezcumulus_primitives_core::PersistedValidationData) {}
+	fn on_validation_code_applied() {}
+	fn on_relay_state_proof(
+		proof: &pezcumulus_pezpallet_teyrchain_system::RelayChainStateProof,
+	) -> Weight {
+		let read = proof.read_optional_entry::<[u8; 32]>(
+			pezcumulus_primitives_core::relay_chain::well_known_keys::ONE_EPOCH_AGO_RANDOMNESS,
+		);
+		if let Ok(Some(randomness)) = read {
+			pezpallet_tnpos::Pezpallet::<Runtime>::note_relay_entropy(randomness);
+		}
+		<Runtime as pezframe_system::Config>::DbWeight::get().writes(1)
+	}
 }
 
 type ConsensusHook = pezcumulus_pezpallet_aura_ext::FixedVelocityConsensusHook<
@@ -686,10 +709,25 @@ impl InstanceFilter<RuntimeCall> for ProxyType {
 					RuntimeCall::PezRewards(..) |
 					RuntimeCall::Preimage(..)
 				) || match c {
-					// `request_judgement` puts up a deposit to transfer to a registrar.
-					RuntimeCall::Identity(call) => {
-						!matches!(call, pezpallet_identity::Call::request_judgement { .. })
-					},
+					// Keeping the principal's own record. Not listed: `request_judgement`, which puts
+					// up a deposit to transfer to a registrar; `set_subs` and `add_sub`, because a
+					// sub-account is backed by the principal's deposit and `quit_sub` pays it to the
+					// sub, so a delegate naming its own accounts drew the principal down; and the
+					// registrar calls, of which `set_account_id` would send the fees elsewhere.
+					RuntimeCall::Identity(call) => matches!(
+						call,
+						pezpallet_identity::Call::set_identity { .. }
+							| pezpallet_identity::Call::clear_identity { .. }
+							| pezpallet_identity::Call::cancel_request { .. }
+							| pezpallet_identity::Call::rename_sub { .. }
+							| pezpallet_identity::Call::remove_sub { .. }
+							| pezpallet_identity::Call::quit_sub { .. }
+							| pezpallet_identity::Call::accept_username { .. }
+							| pezpallet_identity::Call::remove_expired_approval { .. }
+							| pezpallet_identity::Call::set_primary_username { .. }
+							| pezpallet_identity::Call::unbind_username { .. }
+							| pezpallet_identity::Call::remove_username { .. }
+					),
 					// Leaving the register cannot be undone by the principal; it is theirs to do.
 					RuntimeCall::IdentityKyc(call) => {
 						!matches!(call, pezpallet_identity_kyc::Call::renounce_citizenship { .. })

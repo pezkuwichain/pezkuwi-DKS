@@ -311,7 +311,11 @@ pub enum MultiSignature {
 /// Measured, not estimated: `pezframe_benchmarking::baseline` `duqat_verification` minus
 /// `sr25519_verification` (the sr25519 half is already inside `ExtrinsicBaseWeight`), per
 /// signature, on the weights reference machine: 845_569_578 - 71_496_936 picoseconds
-/// (vmi3628515, Zagros runtime, compiled wasm, 2026-12-16). Re-measure it with the baseline.
+/// (vmi3628515, Zagros runtime, compiled wasm, 2026-12-16). Re-measured on the same machine on
+/// 2026-12-17 with the check that a duqat id does not read as an EC public key, which `verify`
+/// now makes: 832_043_247 - 64_437_505 = 767_605_742, within the run-to-run spread and below this
+/// value, which is kept -- an undercharged signature is the error that costs. Re-measure it with
+/// the baseline.
 pub const DUQAT_SIGNATURE_EXTRA_WEIGHT: Weight = Weight::from_parts(774_072_642, 0);
 
 /// A duqat signature together with the public key that made it.

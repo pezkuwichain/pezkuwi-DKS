@@ -339,6 +339,7 @@ impl pezpallet_staking_score::Config for Test {
 	type RelayRootsKept = pezframe_support::traits::ConstU32<600>;
 	type AssetHubParaId = pezframe_support::traits::ConstU32<1000>;
 	type HubPoolsPalletId = HubPoolsPalletId;
+	type StakeMarkDeposit = pezframe_support::traits::ConstU128<10>;
 }
 
 pezframe_support::parameter_types! {
