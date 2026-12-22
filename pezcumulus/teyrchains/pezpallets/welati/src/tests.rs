@@ -7547,3 +7547,50 @@ mod audit2_gov {
 		});
 	}
 }
+
+// Audit 2026-12-22, GOV-1.
+mod a_runoff_needs_two {
+	use super::*;
+	use crate::{ActiveElections, OpenElection};
+
+	/// Two candidates; the leader leaves the register after the votes are cast. The one who
+	/// remains is short of a majority of every valid vote, and a runoff cannot be held between
+	/// one name: asking for it failed the count for ever and left the office's election open.
+	#[test]
+	fn the_candidate_left_standing_alone_is_elected() {
+		ExtBuilder::default().build().execute_with(|| {
+			assert_ok!(Welati::initiate_election(
+				RuntimeOrigin::root(),
+				ElectionType::Presidential,
+				None,
+				None,
+			));
+			for (candidate, endorsers) in [(1u64, 200..=299u64), (2, 300..=399)] {
+				let endorsers = endorsed_by(0, candidate, endorsers.collect());
+				assert_ok!(Welati::register_candidate(
+					RuntimeOrigin::signed(candidate),
+					0,
+					None,
+					endorsers
+				));
+			}
+			let election = Welati::active_elections(0).unwrap();
+			run_to_block(election.voting_start + 1);
+			// 35 for candidate 1 and 25 for candidate 2, of the mock's 110 citizens.
+			for voter in 1000..1060u64 {
+				let choice = if voter < 1035 { 1 } else { 2 };
+				assert_ok!(Welati::cast_vote(RuntimeOrigin::signed(voter), 0, vec![choice], None));
+			}
+			// What leaving the register does that the count reads.
+			pezpallet_tiki::CitizenNft::<Test>::remove(1u64);
+
+			run_to_block(election.end_block + 1);
+			assert_ok!(Welati::finalize_election(RuntimeOrigin::signed(99), 0));
+
+			assert_eq!(ActiveElections::<Test>::get(0).unwrap().status, ElectionStatus::Completed);
+			assert!(ActiveElections::<Test>::get(1).is_none(), "no runoff of one");
+			assert_eq!(OpenElection::<Test>::get(ElectionType::Presidential), None);
+			assert_eq!(pezpallet_tiki::TikiHolder::<Test>::get(Tiki::Serok), Some(2));
+		});
+	}
+}

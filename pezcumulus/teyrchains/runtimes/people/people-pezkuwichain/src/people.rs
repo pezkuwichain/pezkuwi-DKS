@@ -818,7 +818,9 @@ impl pezpallet_collective::Config<CouncilCollective> for Runtime {
 	type MotionDuration = CouncilMotionDuration;
 	type MaxProposals = CouncilMaxProposals;
 	type MaxMembers = CouncilMaxMembers;
-	type DefaultVote = pezpallet_collective::PrimeDefaultVote;
+	// No call seats a prime here today, but Root could, and two thirds of this council is an
+	// origin other pallets accept: silence is not counted for it either.
+	type DefaultVote = SilenceIsNotAssent;
 	type WeightInfo = weights::pezpallet_collective::WeightInfo<Runtime>;
 	type SetMembersOrigin = EnsureRoot<AccountId>;
 	type MaxProposalWeight = MaxProposalWeight;
@@ -2752,6 +2754,16 @@ impl pezpallet_navnisan::Config for Runtime {
 mod tests {
 	use super::*;
 
+	/// A payout below PEZ's minimum balance on the Asset Hub cannot land there. The figure is
+	/// bound here by hand; the Asset Hub pins the same number on its genesis
+	/// (`pez_minimum_balance_is_the_figure_the_people_chain_pays_to`). Move one, move both.
+	#[test]
+	fn the_payout_minimum_is_the_minimum_balance_of_pez_on_the_asset_hub() {
+		use pezframe_support::traits::Get;
+		let minimum: Balance = <Runtime as pezpallet_pez_rewards::Config>::PayoutMinimum::get();
+		assert_eq!(minimum, 3_333_333);
+	}
+
 	/// A NonTransfer delegate may not buy, sell, or repoint a name: each of those moves money
 	/// or redirects where payments to a name go. The filter is a denylist, so this pins it.
 	#[test]
@@ -2767,6 +2779,25 @@ mod tests {
 		] {
 			assert!(!crate::ProxyType::NonTransfer.filter(&RuntimeCall::Navnisan(call)));
 		}
+	}
+
+	/// A delegate may open the principal's score, and may not put the principal's deposit
+	/// behind a stake mark it can then collect (audit 2026-12-22, REGRESSION-1).
+	#[test]
+	fn a_non_transfer_proxy_cannot_prove_a_stake_as_the_principal() {
+		use pezframe_support::traits::InstanceFilter;
+		let who: AccountId = AccountId::new([1; 32]);
+		assert!(!crate::ProxyType::NonTransfer.filter(&RuntimeCall::StakingScore(
+			pezpallet_staking_score::Call::<Runtime>::prove_stake {
+				who,
+				relay_block: 1,
+				relay_proof: Default::default(),
+				hub_proof: Default::default(),
+			}
+		)));
+		assert!(crate::ProxyType::NonTransfer.filter(&RuntimeCall::StakingScore(
+			pezpallet_staking_score::Call::<Runtime>::start_score_tracking {}
+		)));
 	}
 
 	/// Seating runs in `on_initialize` and charges its worst case -- the full pool -- whether

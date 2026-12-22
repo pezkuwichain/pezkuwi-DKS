@@ -359,6 +359,8 @@ serve more than two consecutive terms.
 The election requires fifty percent turnout — waived only after one failed attempt, so that
 a boycott delays rather than vetoes. A candidate wins outright with more than half the valid
 votes; otherwise the top two go to a runoff whose campaign is one third the length.
+If only one candidate is still on the register when the votes are counted, that candidate is
+elected: a runoff needs two.
 
 ### 5.2 Meclis — the Parliament
 
@@ -480,7 +482,8 @@ the council, the slashing origin for staking scores.
 
 **The council** is the parliament's own standing body: a collective of up to a hundred whose
 roster is written from the sitting Meclis rather than elected separately, so it holds no
-mandate of its own and cannot outlive the house that seats it. It matters in three places and
+mandate of its own and cannot outlive the house that seats it. As in the house and the court, a
+seat that does not vote on a motion is counted as not agreeing. It matters in three places and
 nowhere else — it is an alternative arm where the court or the president would otherwise act
 alone, it is half of the slashing origin for staking scores, and a single member of it may
 freeze a suspicious staking-score submission pending review. That last one is deliberately
@@ -854,7 +857,8 @@ resolved to the treasury. Burning an inflating token would hand the confiscated 
 everyone still holding it — a quiet dividend paid by the victim to the bystanders. A penalty
 should become something the state can spend. A validator that has no exposure is charged on what it has bonded, unbonding
 included, and its slash is applied as soon as the offence is processed rather than deferred;
-what it has unbonding stays locked while it validates and for one era after, so an offence
+what it has unbonding stays locked while it validates and for one era after, and while an
+offence charged on it waits to be processed, so an offence
 still travelling from the relay finds the stake where it was.
 
 ---
