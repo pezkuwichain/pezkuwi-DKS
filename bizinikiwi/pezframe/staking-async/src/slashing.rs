@@ -200,8 +200,8 @@ fn unexposed_offender_exposure<T: Config>(
 /// stake may already be unbonding from before the offence, and a chunk unbonded in era `e`
 /// unlocks in `e + BondingDuration`; an offence in `e + BondingDuration - 1` deferred by
 /// `SlashDeferDuration` would land after the chunk was withdrawn and find nothing (audit
-/// 2026-12-19, FR-2). Withdrawals are held while the offence is still queued, so applying it as
-/// it is processed leaves no gap. The deferral exists so nominators' slashes can be cancelled
+/// 2026-12-19, FR-2). `ensure_not_validating_unexposed` holds its withdrawals while the offence
+/// is still queued, so applying it as it is processed leaves no gap. The deferral exists so nominators' slashes can be cancelled
 /// before they bite; such an offender has none.
 fn deferral_for<T: Config>(unexposed: bool) -> EraIndex {
 	if unexposed {

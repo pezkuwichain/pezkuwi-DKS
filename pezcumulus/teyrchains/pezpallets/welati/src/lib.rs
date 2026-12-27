@@ -4944,6 +4944,16 @@ pub mod pezpallet {
 							.try_into()
 							.map_err(|_| Error::<T>::CalculationOverflow)?;
 						Ok(ElectionOutcome::Winners(winners_vec))
+					} else if candidates_with_votes.len() < 2 {
+						// One candidate left standing and short of a majority, because the
+						// other left the register after the votes were cast. A runoff needs
+						// two, so asking for one of a single name failed the count every time
+						// it was tried and held the office's election open for ever (audit
+						// 2026-12-22, GOV-1). Unopposed, the one who remains is elected.
+						let winners_vec: BoundedVec<_, _> = vec![top_winner]
+							.try_into()
+							.map_err(|_| Error::<T>::CalculationOverflow)?;
+						Ok(ElectionOutcome::Winners(winners_vec))
 					} else {
 						let runoff_candidates: BoundedVec<_, _> = candidates_with_votes
 							.into_iter()

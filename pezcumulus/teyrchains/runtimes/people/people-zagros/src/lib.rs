@@ -749,13 +749,15 @@ impl InstanceFilter<RuntimeCall> for ProxyType {
 							| pezpallet_welati::Call::execute_presale { .. }
 							| pezpallet_welati::Call::cancel_presale { .. }
 					),
-					// Proving a stake is the principal's own record. Registering as a noter puts
-					// up a slashable bond, and a delegate's false report would be slashed from it.
-					RuntimeCall::StakingScore(call) => matches!(
-						call,
-						pezpallet_staking_score::Call::start_score_tracking { .. }
-							| pezpallet_staking_score::Call::prove_stake { .. }
-					),
+					// Registering as a noter puts up a slashable bond, and a delegate's false report
+					// would be slashed from it. `prove_stake` as the principal puts the principal's
+					// deposit behind the stake's mark, and whoever then proves a fall is paid it: a
+					// delegate set the mark in the principal's name and collected it from its own
+					// account, a deposit a round (audit 2026-12-22, REGRESSION-1). Anyone may still
+					// prove anyone's stake as themselves; that sets no mark.
+					RuntimeCall::StakingScore(call) => {
+						matches!(call, pezpallet_staking_score::Call::start_score_tracking { .. })
+					},
 					// Balances, Recovery (a delegate could name itself a recovery friend), Assets,
 					// Nfts, Society, Navnisan (names carry payments), XCM and the rest: closed.
 					_ => false,

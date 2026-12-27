@@ -243,9 +243,56 @@ impl Contains<Location> for ParentOrParentsPlurality {
 	}
 }
 
+/// The relay may not speak here as one of its teyrchains.
+///
+/// The barrier below gives the Asset Hub free execution, and the rewards pallet takes the
+/// hub's word for what the incentive pot was funded with (`EnsureXcm<Equals<AssetHubLocation>>`
+/// and deliberately not Root). But the relay is the parent, and from the parent
+/// `DescendOrigin(Teyrchain(hub))` computes exactly the hub's location, as does an alias into
+/// it or a nested message run as that descendant. One relay message could report any total:
+/// a month's pool to one account, or a figure so high that no honest report is accepted again
+/// (audit 2026-12-22, MONEY-1). The hub closed the same door on its side (L-7, 2026-10-21). A
+/// teyrchain speaks for itself, over its own channel; nothing the relay legitimately sends
+/// here descends or aliases into one. Applied recursively, so a nested message cannot carry
+/// it either.
+pub struct TheRelayCannotSpeakAsATeyrchain;
+impl xcm_executor::traits::DenyExecution for TheRelayCannotSpeakAsATeyrchain {
+	fn deny_execution<RuntimeCall>(
+		origin: &Location,
+		message: &mut [Instruction<RuntimeCall>],
+		_max_weight: Weight,
+		_properties: &mut xcm_executor::traits::Properties,
+	) -> Result<(), pezframe_support::traits::ProcessMessageError> {
+		use xcm_builder::{CreateMatcher, MatchXcm};
+		if !matches!(origin, Location { parents: 1, interior: Here }) {
+			return Ok(());
+		}
+		let becomes_a_teyrchain =
+			|junctions: &Junctions| matches!(junctions.first(), Some(Teyrchain(_)));
+		message.matcher().match_next_inst_while(
+			|_| true,
+			|inst| match inst {
+				DescendOrigin(junctions) if becomes_a_teyrchain(junctions) => {
+					Err(pezframe_support::traits::ProcessMessageError::Unsupported)
+				},
+				AliasOrigin(Location { parents: 1, interior }) if becomes_a_teyrchain(interior) => {
+					Err(pezframe_support::traits::ProcessMessageError::Unsupported)
+				},
+				ExecuteWithOrigin { descendant_origin: Some(junctions), .. }
+					if becomes_a_teyrchain(junctions) =>
+				{
+					Err(pezframe_support::traits::ProcessMessageError::Unsupported)
+				},
+				_ => Ok(core::ops::ControlFlow::Continue(())),
+			},
+		)?;
+		Ok(())
+	}
+}
+
 pub type Barrier = TrailingSetTopicAsId<
 	DenyThenTry<
-		DenyRecursively<DenyReserveTransferToRelayChain>,
+		DenyRecursively<(DenyReserveTransferToRelayChain, TheRelayCannotSpeakAsATeyrchain)>,
 		(
 			// Allow local users to buy weight credit.
 			TakeWeightCredit,

@@ -138,6 +138,66 @@ fn a_validator_without_exposure_cannot_withdraw_while_it_validates() {
 	});
 }
 
+// The queue's own hold stops short of a chunk unbonded before the seat: an offence reported
+// in the era the chunk unlocks, and not yet processed, holds it all the same.
+#[test]
+fn a_queued_unexposed_offence_holds_what_is_unbonding() {
+	ExtBuilder::default().build_and_execute(|| {
+		let bonded = asset::staked::<T>(&31);
+		let held = asset::total_balance::<T>(&31);
+		assert_ok!(Staking::chill(RuntimeOrigin::signed(31)));
+		assert_ok!(Staking::unbond(RuntimeOrigin::signed(31), bonded));
+		let era = active_era();
+		Session::roll_until_active_era(era + BondingDuration::get());
+
+		add_slash_with_percent(31, 10);
+		assert!(UnexposedOffenderStake::<T>::contains_key(active_era(), 31));
+		assert_noop!(
+			Staking::withdraw_unbonded(RuntimeOrigin::signed(31), 0),
+			Error::<T>::ValidatedRecently
+		);
+
+		Session::roll_next();
+		assert!(UnexposedOffenderStake::<T>::iter().next().is_none());
+		assert_ok!(Staking::withdraw_unbonded(RuntimeOrigin::signed(31), 0));
+		assert_eq!(asset::total_balance::<T>(&31), held - Perbill::from_percent(10) * bonded);
+	});
+}
+
+// Audit 2026-12-22, STAKING-1: where rewards are minted as they are claimed, as on both Asset
+// Hubs, ending an era removes an unexposed account's points. The hold outlives them.
+#[test]
+fn the_hold_survives_the_end_of_the_era_when_rewards_are_minted() {
+	ExtBuilder::default().legacy_reward_mode().build_and_execute(|| {
+		assert!(ErasStakersOverview::<T>::get(active_era(), 31).is_none());
+		let bonded = asset::staked::<T>(&31);
+		assert_ok!(Staking::chill(RuntimeOrigin::signed(31)));
+		assert_ok!(Staking::unbond(RuntimeOrigin::signed(31), bonded));
+		let era = active_era();
+		Session::roll_until_active_era(era + BondingDuration::get());
+
+		Staking::reward_by_ids(vec![(31, 1)]);
+		let validated_in = active_era();
+		assert_noop!(
+			Staking::withdraw_unbonded(RuntimeOrigin::signed(31), 0),
+			Error::<T>::ValidatedRecently
+		);
+
+		Session::roll_until_active_era(validated_in + 1);
+		assert!(
+			!ErasRewardPoints::<T>::get(validated_in).individual.contains_key(&31),
+			"this mode takes the points away at the era's end"
+		);
+		assert_noop!(
+			Staking::withdraw_unbonded(RuntimeOrigin::signed(31), 0),
+			Error::<T>::ValidatedRecently
+		);
+		Session::roll_until_active_era(validated_in + 2);
+		assert_ok!(Staking::withdraw_unbonded(RuntimeOrigin::signed(31), 0));
+		assert_eq!(asset::staked::<T>(&31), 0);
+	});
+}
+
 // An exposed validator is not held by its points.
 #[test]
 fn an_exposed_validator_withdraws_as_before() {

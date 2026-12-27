@@ -1237,3 +1237,70 @@ mod silence_is_not_assent {
 		});
 	}
 }
+
+/// The relay cannot speak here as the Asset Hub, so it cannot report the incentive pot's
+/// funding in the hub's name (audit 2026-12-22, MONEY-1). The three ways to become a teyrchain
+/// from the parent are refused at the barrier, and the hub's own message still passes.
+#[test]
+fn the_relay_cannot_descend_or_alias_into_a_teyrchain() {
+	use people_pezkuwichain_runtime::xcm_config::Barrier;
+	use pezframe_support::weights::Weight;
+	use xcm_executor::traits::{Properties, ShouldExecute};
+
+	let hub = Location::new(1, [Teyrchain(1000)]);
+	let transact = || Transact {
+		origin_kind: OriginKind::Xcm,
+		fallback_max_weight: None,
+		call: vec![0u8].into(),
+	};
+	let unpaid = || UnpaidExecution { weight_limit: Unlimited, check_origin: None };
+	let props = || Properties { weight_credit: Weight::zero(), message_id: None };
+
+	let impersonations: Vec<Xcm<RuntimeCall>> = vec![
+		Xcm(vec![unpaid(), DescendOrigin([Teyrchain(1000)].into()), transact()]),
+		Xcm(vec![DescendOrigin([Teyrchain(1000)].into()), unpaid(), transact()]),
+		Xcm(vec![unpaid(), AliasOrigin(hub.clone()), transact()]),
+		Xcm(vec![
+			unpaid(),
+			ExecuteWithOrigin {
+				descendant_origin: Some([Teyrchain(1000)].into()),
+				xcm: Xcm(vec![transact()]),
+			},
+		]),
+	];
+	for mut message in impersonations {
+		assert!(
+			<Barrier as ShouldExecute>::should_execute(
+				&Location::parent(),
+				message.inner_mut(),
+				Weight::MAX,
+				&mut props(),
+			)
+			.is_err(),
+			"the relay spoke here as a teyrchain: {message:?}"
+		);
+	}
+
+	let mut from_the_hub: Xcm<RuntimeCall> = Xcm(vec![unpaid(), transact()]);
+	assert!(
+		<Barrier as ShouldExecute>::should_execute(
+			&hub,
+			from_the_hub.inner_mut(),
+			Weight::MAX,
+			&mut props(),
+		)
+		.is_ok(),
+		"the hub's own message must still pass"
+	);
+	let mut from_the_relay: Xcm<RuntimeCall> = Xcm(vec![unpaid(), transact()]);
+	assert!(
+		<Barrier as ShouldExecute>::should_execute(
+			&Location::parent(),
+			from_the_relay.inner_mut(),
+			Weight::MAX,
+			&mut props(),
+		)
+		.is_ok(),
+		"the relay speaking as itself must still pass"
+	);
+}

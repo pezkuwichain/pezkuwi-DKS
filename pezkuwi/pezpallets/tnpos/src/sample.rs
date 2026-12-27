@@ -6,6 +6,7 @@
 //! Seating a committee.
 
 use crate::*;
+use alloc::collections::BTreeMap;
 
 impl<T: Config> Pezpallet<T> {
 	/// Candidates standing in `stratum`, bounded by `MaxPoolSize`.
@@ -155,8 +156,10 @@ impl<T: Config> Pezpallet<T> {
 					.unwrap_or_else(|| Self::candidates(c.id))
 			})
 			.collect();
-		let frozen_regions =
-			FrozenRegions::<T>::get().filter(|(e, _)| *e == era).map(|(_, regions)| regions);
+		// Looked up once for every member of the pool: a map, not a walk of the list each time.
+		let frozen_regions = FrozenRegions::<T>::get()
+			.filter(|(e, _)| *e == era)
+			.map(|(_, regions)| regions.into_iter().collect::<BTreeMap<_, _>>());
 		let by_region = Self::group_by_region(
 			strata
 				.iter()
@@ -164,7 +167,7 @@ impl<T: Config> Pezpallet<T> {
 				.map(|i| pools[i].as_slice())
 				.unwrap_or(&[]),
 			|who| match &frozen_regions {
-				Some(regions) => regions.iter().find(|(w, _)| w == who).map(|(_, r)| *r),
+				Some(regions) => regions.get(who).copied(),
 				None => T::Scores::region_of(who),
 			},
 		);

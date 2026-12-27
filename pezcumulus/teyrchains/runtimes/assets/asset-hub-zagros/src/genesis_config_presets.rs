@@ -668,6 +668,25 @@ fn the_asset_hub_mints_exactly_its_share() {
 mod genesis_ledger {
 	use super::*;
 
+	/// The People Chain refuses a PEZ payout below this figure (`PayoutMinimum` there, pinned
+	/// by `the_payout_minimum_is_the_minimum_balance_of_pez_on_the_asset_hub`). The two chains
+	/// share no code that ties them: raised here alone, a claim the People Chain lets through
+	/// does not land. Move one, move both.
+	#[test]
+	fn pez_minimum_balance_is_the_figure_the_people_chain_pays_to() {
+		let raw = get_preset(&PresetId::from(preset_names::PRESET_GENESIS))
+			.expect("the genesis preset exists");
+		let g: serde_json::Value = serde_json::from_slice(&raw).expect("valid json");
+		let pez: alloc::vec::Vec<&serde_json::Value> = g["assets"]["assets"]
+			.as_array()
+			.expect("assets")
+			.iter()
+			.filter(|e| e[0].as_u64() == Some(u64::from(PEZ_ASSET_ID)))
+			.collect();
+		assert_eq!(pez.len(), 1, "PEZ is created once");
+		assert_eq!(pez[0][3].as_u64(), Some(3_333_333));
+	}
+
 	/// Every pot named, and the amount in it -- not just the totals.
 	///
 	/// `PEZ_TOTAL_SUPPLY` and the debug_assert above it add the constants and are right about
