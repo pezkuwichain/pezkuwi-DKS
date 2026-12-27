@@ -1163,7 +1163,7 @@ impl InstanceFilter<RuntimeCall> for ProxyType {
 				// Specifically omitting Vesting `vested_transfer`, and `force_vested_transfer`
 				RuntimeCall::Scheduler(..) |
 				RuntimeCall::Proxy(..) |
-				RuntimeCall::Multisig(..) |
+				RuntimeCall::Multisig(pezpallet_multisig::Call::cancel_as_multi { .. }) |
 				RuntimeCall::Registrar(paras_registrar::Call::register {..}) |
 				RuntimeCall::Registrar(paras_registrar::Call::deregister {..}) |
 				// Specifically omitting Registrar `swap`
@@ -1188,7 +1188,7 @@ impl InstanceFilter<RuntimeCall> for ProxyType {
 				RuntimeCall::Auctions { .. }
 					| RuntimeCall::Crowdloan { .. }
 					| RuntimeCall::Registrar { .. }
-					| RuntimeCall::Multisig(..)
+					| RuntimeCall::Multisig(pezpallet_multisig::Call::cancel_as_multi { .. })
 					| RuntimeCall::Slots { .. }
 			),
 			ProxyType::OnDemandOrdering => matches!(c, RuntimeCall::OnDemandAssignmentProvider(..)),
@@ -2832,5 +2832,61 @@ mod register_report {
 			(83u8, 10u8, scored, failed).encode(),
 			"the relay's address for the performance call moved"
 		);
+	}
+}
+
+/// A multisig's inner call is dispatched from the multisig's own account, where no proxy
+/// filter follows it. A restricted delegate therefore signs nothing in the principal's name
+/// on a multisig: it may withdraw an approval, and that is all.
+#[cfg(test)]
+mod a_restricted_proxy_approves_nothing_on_a_multisig {
+	use super::*;
+	use pezframe_support::traits::InstanceFilter;
+
+	#[test]
+	fn it_can_cancel_and_cannot_approve_or_execute() {
+		let inner =
+			|| Box::new(RuntimeCall::System(pezframe_system::Call::remark { remark: vec![] }));
+		let signing = || {
+			vec![
+				RuntimeCall::Multisig(pezpallet_multisig::Call::as_multi_threshold_1 {
+					other_signatories: vec![],
+					call: inner(),
+				}),
+				RuntimeCall::Multisig(pezpallet_multisig::Call::as_multi {
+					threshold: 2,
+					other_signatories: vec![],
+					maybe_timepoint: None,
+					call: inner(),
+					max_weight: Weight::zero(),
+				}),
+				RuntimeCall::Multisig(pezpallet_multisig::Call::approve_as_multi {
+					threshold: 2,
+					other_signatories: vec![],
+					maybe_timepoint: None,
+					call_hash: [0u8; 32],
+					max_weight: Weight::zero(),
+				}),
+			]
+		};
+		let cancel = RuntimeCall::Multisig(pezpallet_multisig::Call::cancel_as_multi {
+			threshold: 2,
+			other_signatories: vec![],
+			timepoint: Default::default(),
+			call_hash: [0u8; 32],
+		});
+		for kind in [
+			ProxyType::NonTransfer,
+			ProxyType::Governance,
+			ProxyType::CancelProxy,
+			ProxyType::Auction,
+			ProxyType::OnDemandOrdering,
+		] {
+			for call in signing() {
+				assert!(!kind.filter(&call), "{kind:?} let a delegate make {call:?}");
+			}
+		}
+		assert!(ProxyType::NonTransfer.filter(&cancel));
+		assert!(ProxyType::Any.filter(&signing()[0]));
 	}
 }

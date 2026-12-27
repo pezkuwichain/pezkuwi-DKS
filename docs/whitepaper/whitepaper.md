@@ -469,7 +469,11 @@ check for themselves, and no body is given the power to choose whose absence cou
 every body that could hold it is one the court exists to rule on.
 
 Vacating is itself the repair: two thirds is counted over the members who sit, so a bench of
-seven needs five rather than eight, and the court resumes the moment the silent seats leave it.
+nine needs six rather than eight, and the court resumes the moment the silent seats leave it.
+Under that count sits a floor: a ruling needs six ayes, the majority of the eleven, however few
+sit. A bench of one is not a court, and the President's five cannot rule without a judge the
+house elected, while the house's six can; a bench of five or fewer rules nothing until it is
+refilled.
 Refilling is the slower half — the President may appoint into a vacancy at once, while an
 elected seat waits for the court's next scheduled election. Removal for cause remains
 impossible; absence is not cause, and treating it as such would be the loophole this rule

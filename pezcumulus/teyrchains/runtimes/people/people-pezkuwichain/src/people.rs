@@ -2781,6 +2781,48 @@ mod tests {
 		}
 	}
 
+	/// The court rules by two thirds of the judges who sit and by no fewer than six, the
+	/// majority of the eleven. The appointed five cannot be the court without an elected
+	/// judge; the elected six can.
+	#[test]
+	fn a_ruling_needs_two_thirds_of_the_bench_and_six_judges() {
+		use pezframe_support::traits::EnsureOrigin;
+		let bench = |ayes: u32, seated: u32| -> RuntimeOrigin {
+			pezpallet_collective::RawOrigin::<AccountId, DiwanCollective>::Members(ayes, seated)
+				.into()
+		};
+		assert_eq!(crate::TheDiwanAsACourt::fewest_ayes(), 6);
+		for (ayes, seated, rules) in [
+			(8, 11, true),
+			(7, 11, false),
+			(1, 1, false),
+			(5, 5, false),
+			(5, 7, false),
+			(6, 6, true),
+			(6, 9, true),
+			(6, 10, false),
+			(7, 10, true),
+		] {
+			assert_eq!(
+				crate::RootOrDiwan::try_origin(bench(ayes, seated)).is_ok(),
+				rules,
+				"{ayes} of {seated}"
+			);
+			// The register's door for Root reads the bench from storage.
+			pezsp_io::TestExternalities::default().execute_with(|| {
+				assert_eq!(
+					crate::RegisterAuthority::try_origin(bench(ayes, seated)).is_ok(),
+					rules,
+					"{ayes} of {seated}, on the register"
+				);
+			});
+		}
+		// Another body's two thirds is not the court's.
+		let council =
+			pezpallet_collective::RawOrigin::<AccountId, CouncilCollective>::Members(11, 11);
+		assert!(crate::RootOrDiwan::try_origin(council.into()).is_err());
+	}
+
 	/// A delegate may open the principal's score, and may not put the principal's deposit
 	/// behind a stake mark it can then collect (audit 2026-12-22, REGRESSION-1).
 	#[test]

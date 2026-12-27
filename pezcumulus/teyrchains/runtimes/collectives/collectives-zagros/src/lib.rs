@@ -382,25 +382,33 @@ impl InstanceFilter<RuntimeCall> for ProxyType {
 	fn filter(&self, c: &RuntimeCall) -> bool {
 		match self {
 			ProxyType::Any => true,
-			ProxyType::NonTransfer => !matches!(c, RuntimeCall::Balances { .. }),
+			ProxyType::NonTransfer => match c {
+				RuntimeCall::Balances { .. } => false,
+				// A multisig's inner call runs from the multisig's own account, past this
+				// filter: a delegate may withdraw the principal's approval and nothing more.
+				RuntimeCall::Multisig(call) => {
+					matches!(call, pezpallet_multisig::Call::cancel_as_multi { .. })
+				},
+				_ => true,
+			},
 			ProxyType::CancelProxy => matches!(
 				c,
 				RuntimeCall::Proxy(pezpallet_proxy::Call::reject_announcement { .. })
 					| RuntimeCall::Utility { .. }
-					| RuntimeCall::Multisig { .. }
+					| RuntimeCall::Multisig(pezpallet_multisig::Call::cancel_as_multi { .. })
 			),
 			ProxyType::Collator => matches!(
 				c,
 				RuntimeCall::CollatorSelection { .. }
 					| RuntimeCall::Utility { .. }
-					| RuntimeCall::Multisig { .. }
+					| RuntimeCall::Multisig(pezpallet_multisig::Call::cancel_as_multi { .. })
 			),
 			ProxyType::Alliance => matches!(
 				c,
 				RuntimeCall::AllianceMotion { .. }
 					| RuntimeCall::Alliance { .. }
 					| RuntimeCall::Utility { .. }
-					| RuntimeCall::Multisig { .. }
+					| RuntimeCall::Multisig(pezpallet_multisig::Call::cancel_as_multi { .. })
 			),
 			ProxyType::Ambassador => matches!(
 				c,
@@ -410,14 +418,14 @@ impl InstanceFilter<RuntimeCall> for ProxyType {
 					| RuntimeCall::AmbassadorCore { .. }
 					| RuntimeCall::AmbassadorSalary { .. }
 					| RuntimeCall::Utility { .. }
-					| RuntimeCall::Multisig { .. }
+					| RuntimeCall::Multisig(pezpallet_multisig::Call::cancel_as_multi { .. })
 			),
 			ProxyType::Secretary => matches!(
 				c,
 				RuntimeCall::SecretaryCollective { .. }
 					| RuntimeCall::SecretarySalary { .. }
 					| RuntimeCall::Utility { .. }
-					| RuntimeCall::Multisig { .. }
+					| RuntimeCall::Multisig(pezpallet_multisig::Call::cancel_as_multi { .. })
 			),
 		}
 	}
@@ -1435,4 +1443,61 @@ impl pezpallet_state_trie_migration::Config for Runtime {
 	type WeightInfo = pezpallet_state_trie_migration::weights::BizinikiwiWeight<Runtime>;
 
 	type MaxKeyLen = MigrationMaxKeyLen;
+}
+
+/// A multisig's inner call is dispatched from the multisig's own account, where no proxy
+/// filter follows it. A restricted delegate therefore signs nothing in the principal's name
+/// on a multisig: it may withdraw an approval, and that is all.
+#[cfg(test)]
+mod a_restricted_proxy_approves_nothing_on_a_multisig {
+	use super::*;
+	use pezframe_support::traits::InstanceFilter;
+
+	#[test]
+	fn it_can_cancel_and_cannot_approve_or_execute() {
+		let inner =
+			|| Box::new(RuntimeCall::System(pezframe_system::Call::remark { remark: vec![] }));
+		let signing = || {
+			vec![
+				RuntimeCall::Multisig(pezpallet_multisig::Call::as_multi_threshold_1 {
+					other_signatories: vec![],
+					call: inner(),
+				}),
+				RuntimeCall::Multisig(pezpallet_multisig::Call::as_multi {
+					threshold: 2,
+					other_signatories: vec![],
+					maybe_timepoint: None,
+					call: inner(),
+					max_weight: Weight::zero(),
+				}),
+				RuntimeCall::Multisig(pezpallet_multisig::Call::approve_as_multi {
+					threshold: 2,
+					other_signatories: vec![],
+					maybe_timepoint: None,
+					call_hash: [0u8; 32],
+					max_weight: Weight::zero(),
+				}),
+			]
+		};
+		let cancel = RuntimeCall::Multisig(pezpallet_multisig::Call::cancel_as_multi {
+			threshold: 2,
+			other_signatories: vec![],
+			timepoint: Default::default(),
+			call_hash: [0u8; 32],
+		});
+		for kind in [
+			ProxyType::NonTransfer,
+			ProxyType::CancelProxy,
+			ProxyType::Collator,
+			ProxyType::Alliance,
+			ProxyType::Ambassador,
+			ProxyType::Secretary,
+		] {
+			for call in signing() {
+				assert!(!kind.filter(&call), "{kind:?} let a delegate make {call:?}");
+			}
+		}
+		assert!(ProxyType::NonTransfer.filter(&cancel));
+		assert!(ProxyType::Any.filter(&signing()[0]));
+	}
 }
