@@ -382,14 +382,29 @@ impl InstanceFilter<RuntimeCall> for ProxyType {
 	fn filter(&self, c: &RuntimeCall) -> bool {
 		match self {
 			ProxyType::Any => true,
+			// An allowlist, as on the other system chains. The deny-list it replaces refused
+			// balances alone and left `PezkuwiXcm` open, whose `execute` moves the principal's
+			// funds. A pallet added to the runtime is closed to delegates until it is listed
+			// here. It holds what the narrower types below hold, which `is_superset` promises.
 			ProxyType::NonTransfer => match c {
-				RuntimeCall::Balances { .. } => false,
+				RuntimeCall::System(..)
+				| RuntimeCall::Utility(..)
 				// A multisig's inner call runs from the multisig's own account, past this
 				// filter: a delegate may withdraw the principal's approval and nothing more.
-				RuntimeCall::Multisig(call) => {
-					matches!(call, pezpallet_multisig::Call::cancel_as_multi { .. })
-				},
-				_ => true,
+				| RuntimeCall::Multisig(pezpallet_multisig::Call::cancel_as_multi { .. })
+				| RuntimeCall::Proxy(..)
+				| RuntimeCall::Session(..)
+				| RuntimeCall::CollatorSelection(..)
+				| RuntimeCall::AllianceMotion(..)
+				| RuntimeCall::Alliance(..)
+				| RuntimeCall::AmbassadorCollective(..)
+				| RuntimeCall::AmbassadorReferenda(..)
+				| RuntimeCall::AmbassadorContent(..)
+				| RuntimeCall::AmbassadorCore(..)
+				| RuntimeCall::AmbassadorSalary(..)
+				| RuntimeCall::SecretaryCollective(..)
+				| RuntimeCall::SecretarySalary(..) => true,
+				_ => false,
 			},
 			ProxyType::CancelProxy => matches!(
 				c,
@@ -1498,6 +1513,12 @@ mod a_restricted_proxy_approves_nothing_on_a_multisig {
 			}
 		}
 		assert!(ProxyType::NonTransfer.filter(&cancel));
+		// The allowlist: a pallet that is not named is closed, the XCM pallet among them.
+		let execute = RuntimeCall::PezkuwiXcm(pezpallet_xcm::Call::execute {
+			message: Box::new(xcm::VersionedXcm::from(xcm::latest::Xcm::<RuntimeCall>(vec![]))),
+			max_weight: Weight::zero(),
+		});
+		assert!(!ProxyType::NonTransfer.filter(&execute));
 		assert!(ProxyType::Any.filter(&signing()[0]));
 	}
 }
