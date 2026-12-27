@@ -380,6 +380,16 @@ impl Default for ProxyType {
 }
 impl InstanceFilter<RuntimeCall> for ProxyType {
 	fn filter(&self, c: &RuntimeCall) -> bool {
+		// A salary is paid to its member. Naming somebody else to receive it is a transfer,
+		// whichever restricted type the delegate holds.
+		if !matches!(self, ProxyType::Any)
+			&& matches!(
+				c,
+				RuntimeCall::AmbassadorSalary(pezpallet_salary::Call::payout_other { .. })
+					| RuntimeCall::SecretarySalary(pezpallet_salary::Call::payout_other { .. })
+			) {
+			return false;
+		}
 		match self {
 			ProxyType::Any => true,
 			// An allowlist, as on the other system chains. The deny-list it replaces refused
@@ -1519,6 +1529,22 @@ mod a_restricted_proxy_approves_nothing_on_a_multisig {
 			max_weight: Weight::zero(),
 		});
 		assert!(!ProxyType::NonTransfer.filter(&execute));
+		// A salary goes to its member: no restricted delegate names another receiver.
+		let elsewhere: AccountId = [7u8; 32].into();
+		for redirect in [
+			RuntimeCall::AmbassadorSalary(pezpallet_salary::Call::payout_other {
+				beneficiary: elsewhere.clone(),
+			}),
+			RuntimeCall::SecretarySalary(pezpallet_salary::Call::payout_other {
+				beneficiary: elsewhere.clone(),
+			}),
+		] {
+			for kind in [ProxyType::NonTransfer, ProxyType::Ambassador, ProxyType::Secretary] {
+				assert!(!kind.filter(&redirect), "{kind:?} let a delegate make {redirect:?}");
+			}
+		}
+		assert!(ProxyType::Ambassador
+			.filter(&RuntimeCall::AmbassadorSalary(pezpallet_salary::Call::payout {})));
 		assert!(ProxyType::Any.filter(&signing()[0]));
 	}
 }
