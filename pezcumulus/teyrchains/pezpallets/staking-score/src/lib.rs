@@ -1356,10 +1356,16 @@ pub mod pezpallet {
 				// halves the duration and a reward compounded into it costs next to none.
 				// Growing in steps arrives where growing at once does. The time kept is
 				// rounded down.
+				//
+				// The time behind it is the time the stake was held, which is what the
+				// score counts, and not the time since the account opted in: an account
+				// that opted in and waited with nothing staked has no time to keep. Where
+				// that origin cannot be told, none is kept.
 				if !compared_with.is_zero() && new_total > compared_with {
-					if let Some(start) = StakingStartBlock::<T>::get(who) {
+					if StakingStartBlock::<T>::contains_key(who) {
 						let now = pezframe_system::Pezpallet::<T>::block_number();
-						let held: u128 = now.saturating_sub(start).unique_saturated_into();
+						let origin = Self::duration_origin(who).unwrap_or(now);
+						let held: u128 = now.saturating_sub(origin).unique_saturated_into();
 						let kept = multiply_by_rational_with_rounding(
 							held,
 							compared_with.unique_saturated_into(),

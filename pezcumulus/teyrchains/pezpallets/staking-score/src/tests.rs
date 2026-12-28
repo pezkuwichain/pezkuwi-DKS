@@ -2109,6 +2109,27 @@ mod noter_accountability {
 		});
 	}
 
+	/// Opting in early and waiting with nothing staked banks no time: what a larger stake
+	/// keeps is a share of the time the stake was held, not of the time since the opt-in.
+	#[test]
+	fn time_waited_without_a_stake_is_not_kept() {
+		ExtBuilder.build_and_execute(|| {
+			assert_ok!(StakingScore::start_score_tracking(RuntimeOrigin::signed(USER_STASH)));
+			System::set_block_number(System::block_number() + 24 * MONTH_IN_BLOCKS as u64);
+			submit_and_finalize(NOTER, USER_STASH, StakingSource::RelayChain, 50 * UNITS, 0, 0);
+			System::set_block_number(System::block_number() + MONTH_IN_BLOCKS as u64);
+			let origin = StakingScore::duration_origin(&USER_STASH).unwrap();
+
+			submit_and_finalize(NOTER, USER_STASH, StakingSource::RelayChain, 500 * UNITS, 0, 0);
+			let now = System::block_number();
+			assert_eq!(
+				StakingScore::duration_origin(&USER_STASH),
+				Some(now - (now - origin) / 10),
+				"a tenfold stake keeps a tenth of the month it was held, and none of the two years"
+			);
+		});
+	}
+
 	/// A reward compounded into the stake is an increase too, and anybody may report it.
 	/// It costs the holder a block at most, not the months behind the stake.
 	#[test]
