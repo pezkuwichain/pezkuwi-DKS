@@ -272,7 +272,7 @@ Pallets present on one twin only. Each must be recorded with its reason in
 
 ## coretime-pezkuwichain
 
-`pezcumulus/teyrchains/runtimes/coretime/coretime-pezkuwichain/src/lib.rs` · spec `coretime-pezkuwichain` 1_020_001 · 21 pallets
+`pezcumulus/teyrchains/runtimes/coretime/coretime-pezkuwichain/src/lib.rs` · spec `coretime-pezkuwichain` 1_020_001 · 20 pallets
 
 | index | pallet | crate |
 |---:|---|---|
@@ -296,7 +296,6 @@ Pallets present on one twin only. Each must be recorded with its reason in
 | 41 | Multisig | `pezpallet_multisig` |
 | 42 | Proxy | `pezpallet_proxy` |
 | 50 | Broker | `pezpallet_broker` |
-| 100 | Sudo | `pezpallet_sudo` |
 
 ## coretime-zagros
 

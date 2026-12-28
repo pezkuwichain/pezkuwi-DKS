@@ -656,12 +656,6 @@ impl pezpallet_utility::Config for Runtime {
 	type WeightInfo = weights::pezpallet_utility::WeightInfo<Runtime>;
 }
 
-impl pezpallet_sudo::Config for Runtime {
-	type RuntimeCall = RuntimeCall;
-	type RuntimeEvent = RuntimeEvent;
-	type WeightInfo = pezpallet_sudo::weights::BizinikiwiWeight<Runtime>;
-}
-
 // Create the runtime by composing the FRAME pallets that were previously configured.
 construct_runtime!(
 	pub enum Runtime
@@ -698,8 +692,8 @@ construct_runtime!(
 		// The main stage.
 		Broker: pezpallet_broker = 50,
 
-		// Sudo
-		Sudo: pezpallet_sudo = 100,
+		// Index 100 is where Zagros keeps its sudo. This chain has none: its Root is the
+		// relay chain's, arriving over XCM, and a key of its own would be a second one.
 	}
 );
 
@@ -1248,6 +1242,23 @@ impl_runtime_apis! {
 pezcumulus_pezpallet_teyrchain_system::register_validate_block! {
 	Runtime = Runtime,
 	BlockExecutor = pezcumulus_pezpallet_aura_ext::BlockExecutor::<Runtime, Executive>,
+}
+
+/// Root on this chain is the relay chain's, arriving over XCM, and there is no second way to
+/// it. A sudo pallet here would be a key that can reassign cores and replace the runtime
+/// without the relay chain having decided anything.
+#[cfg(test)]
+mod this_chain_has_no_key_of_its_own {
+	use super::*;
+	use pezframe_support::traits::PalletsInfoAccess;
+
+	#[test]
+	fn no_sudo_pallet_is_built_into_the_runtime() {
+		let names: Vec<&str> =
+			AllPalletsWithSystem::infos().into_iter().map(|pallet| pallet.name).collect();
+		assert!(names.contains(&"Broker"), "the pallet list is being read: {names:?}");
+		assert!(!names.contains(&"Sudo"), "Coretime carries a sudo pallet");
+	}
 }
 
 /// A multisig's inner call is dispatched from the multisig's own account, where no proxy
