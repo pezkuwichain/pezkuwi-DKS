@@ -92,7 +92,11 @@ pub mod pezpallet {
 		traits::{BalanceStatus, Currency, OnUnbalanced, ReservableCurrency},
 	};
 	use pezframe_system::pezpallet_prelude::*;
-	use pezsp_runtime::traits::{One, Saturating, Zero};
+	use pezsp_runtime::{
+		helpers_128bit::multiply_by_rational_with_rounding,
+		traits::{One, Saturating, UniqueSaturatedInto, Zero},
+		Rounding,
+	};
 	use pezsp_std::vec::Vec;
 
 	// --- Constants ---
@@ -322,7 +326,8 @@ pub mod pezpallet {
 			+ Saturating
 			+ Zero
 			+ Div<Output = Self::Balance>
-			+ From<u128>;
+			+ From<u128>
+			+ UniqueSaturatedInto<u128>;
 
 		/// Callback when staking data changes for an account.
 		/// Trust pallet implements this to trigger score recalculation.
@@ -1275,9 +1280,10 @@ pub mod pezpallet {
 		/// Actually apply a staking update to `CachedStakingDetails`. This is the
 		/// single place data becomes *effective* — called directly for Root/XCM
 		/// submissions, and via `maybe_finalize` once a noter submission's
-		/// dispute window has elapsed. The anti flash-stake duration-reset guard
-		/// lives here so it fires when data becomes effective, not at submission
-		/// time (which, for noter submissions, is not yet trustworthy).
+		/// dispute window has elapsed. The rule that a stake which grew keeps only
+		/// its share of the time behind it lives here, so it fires when data becomes
+		/// effective, not at submission time (which, for noter submissions, is not yet
+		/// trustworthy).
 		fn apply_staking_update(
 			who: &T::AccountId,
 			source: StakingSource,
@@ -1345,12 +1351,25 @@ pub mod pezpallet {
 						_ => StakeFirstSeen::<T>::insert(who, now),
 					}
 				}
-				if !compared_with.is_zero()
-					&& new_total > compared_with
-					&& StakingStartBlock::<T>::contains_key(who)
-				{
-					let current_block = pezframe_system::Pezpallet::<T>::block_number();
-					StakingStartBlock::<T>::insert(who, current_block);
+				// A stake that grew is younger in the measure it grew: the time behind it is
+				// kept in the proportion the old stake bears to the new one, so doubling it
+				// halves the duration and a reward compounded into it costs next to none.
+				// Growing in steps arrives where growing at once does. The time kept is
+				// rounded down.
+				if !compared_with.is_zero() && new_total > compared_with {
+					if let Some(start) = StakingStartBlock::<T>::get(who) {
+						let now = pezframe_system::Pezpallet::<T>::block_number();
+						let held: u128 = now.saturating_sub(start).unique_saturated_into();
+						let kept = multiply_by_rational_with_rounding(
+							held,
+							compared_with.unique_saturated_into(),
+							new_total.unique_saturated_into(),
+							Rounding::Down,
+						)
+						.unwrap_or(0);
+						let kept: BlockNumberFor<T> = kept.unique_saturated_into();
+						StakingStartBlock::<T>::insert(who, now.saturating_sub(kept));
+					}
 				}
 			}
 
@@ -1375,7 +1394,7 @@ pub mod pezpallet {
 		/// Write down the blocks at which `who` reaches each longer tier, if the block their
 		/// duration counts from has moved since the last time.
 		///
-		/// A date written for a clock that was later reset stays where it is: announcing it
+		/// A date written for a clock that later moved stays where it is: announcing it
 		/// costs a recomputation that finds nothing changed, which is cheaper than finding and
 		/// removing it.
 		pub(crate) fn schedule_tier_crossings(who: &T::AccountId) {

@@ -629,6 +629,13 @@ Stake carries the lowest weight of the four, and its own scale saturates: the am
 remaining multiplier comes from *holding for twelve months*, not from holding more. Beyond a
 modest threshold, patience buys more standing than wealth does.
 
+**A stake that grows is younger in the measure it grew.** The time behind a stake is kept in
+the proportion the old stake bears to the new one: adding a hundredth costs a hundredth of the
+time, doubling the stake halves it, and a stake made a hundred times larger keeps a hundredth.
+Growing in steps arrives where growing at once does, so nothing is gained by splitting an
+increase, and a reward compounded into the stake costs next to nothing. Twelve months cannot be
+earned on a little and then spent on a lot.
+
 **Offices are excluded.** Holding an office adds nothing to the tiki component — the code
 filters offices out before summing. Otherwise power would compound: an office would raise
 trust, trust would qualify for more offices, and the register would drift toward whoever

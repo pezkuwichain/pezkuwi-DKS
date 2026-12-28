@@ -2207,8 +2207,8 @@ impl pezpallet_tnpos::BenchmarkHelper<AccountId> for TnposBenchmarkHelper {
 		match stratum {
 			StratumId::Stake => {
 				// The score is derived from cached stake and its duration, so write the
-				// cache: 1000 HEZ from the relay, bonded long enough to clear the
-				// flash-stake guard.
+				// cache: 1000 HEZ from the relay, bonded long enough to carry the
+				// duration the stratum asks for.
 				pezpallet_staking_score::CachedStakingDetails::<Runtime>::insert(
 					who,
 					pezpallet_staking_score::StakingSource::RelayChain,
