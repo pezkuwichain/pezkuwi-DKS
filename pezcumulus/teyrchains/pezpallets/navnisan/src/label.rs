@@ -1,3 +1,8 @@
+// This file is part of PezkuwiChain.
+
+// Copyright (C) Dijital Kurdistan Tech Institute
+// SPDX-License-Identifier: Apache-2.0
+
 //! What a label may be, decided once, here.
 //!
 //! The chain does not normalise: it accepts canonical bytes or refuses them, so two byte
