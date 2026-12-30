@@ -1,3 +1,8 @@
+// This file is part of PezkuwiChain.
+
+// Copyright (C) Dijital Kurdistan Tech Institute
+// SPDX-License-Identifier: Apache-2.0
+
 //! What a wallet asks in one call. A light client can instead read the same records from
 //! storage with proofs (`Names[node]` per label, plus `Timestamp::Now` for a lease); this API
 //! is the convenient path, not the only one.

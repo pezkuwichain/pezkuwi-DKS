@@ -549,7 +549,7 @@ impl InstanceFilter<RuntimeCall> for ProxyType {
 			ProxyType::NonTransfer => match c {
 				RuntimeCall::System(..)
 				| RuntimeCall::Utility(..)
-				| RuntimeCall::Multisig(..)
+				| RuntimeCall::Multisig(pezpallet_multisig::Call::cancel_as_multi { .. })
 				| RuntimeCall::Proxy(..)
 				| RuntimeCall::Session(..)
 				| RuntimeCall::CollatorSelection(..) => true,
@@ -573,14 +573,14 @@ impl InstanceFilter<RuntimeCall> for ProxyType {
 				c,
 				RuntimeCall::Proxy(pezpallet_proxy::Call::reject_announcement { .. })
 					| RuntimeCall::Utility { .. }
-					| RuntimeCall::Multisig { .. }
+					| RuntimeCall::Multisig(pezpallet_multisig::Call::cancel_as_multi { .. })
 			),
 			ProxyType::Broker => {
 				matches!(
 					c,
 					RuntimeCall::Broker { .. }
 						| RuntimeCall::Utility { .. }
-						| RuntimeCall::Multisig { .. }
+						| RuntimeCall::Multisig(pezpallet_multisig::Call::cancel_as_multi { .. })
 				)
 			},
 			ProxyType::CoretimeRenewer => {
@@ -588,7 +588,7 @@ impl InstanceFilter<RuntimeCall> for ProxyType {
 					c,
 					RuntimeCall::Broker(pezpallet_broker::Call::renew { .. })
 						| RuntimeCall::Utility { .. }
-						| RuntimeCall::Multisig { .. }
+						| RuntimeCall::Multisig(pezpallet_multisig::Call::cancel_as_multi { .. })
 				)
 			},
 			ProxyType::OnDemandPurchaser => {
@@ -596,14 +596,14 @@ impl InstanceFilter<RuntimeCall> for ProxyType {
 					c,
 					RuntimeCall::Broker(pezpallet_broker::Call::purchase_credit { .. })
 						| RuntimeCall::Utility { .. }
-						| RuntimeCall::Multisig { .. }
+						| RuntimeCall::Multisig(pezpallet_multisig::Call::cancel_as_multi { .. })
 				)
 			},
 			ProxyType::Collator => matches!(
 				c,
 				RuntimeCall::CollatorSelection { .. }
 					| RuntimeCall::Utility { .. }
-					| RuntimeCall::Multisig { .. }
+					| RuntimeCall::Multisig(pezpallet_multisig::Call::cancel_as_multi { .. })
 			),
 		}
 	}
@@ -656,12 +656,6 @@ impl pezpallet_utility::Config for Runtime {
 	type WeightInfo = weights::pezpallet_utility::WeightInfo<Runtime>;
 }
 
-impl pezpallet_sudo::Config for Runtime {
-	type RuntimeCall = RuntimeCall;
-	type RuntimeEvent = RuntimeEvent;
-	type WeightInfo = pezpallet_sudo::weights::BizinikiwiWeight<Runtime>;
-}
-
 // Create the runtime by composing the FRAME pallets that were previously configured.
 construct_runtime!(
 	pub enum Runtime
@@ -698,8 +692,8 @@ construct_runtime!(
 		// The main stage.
 		Broker: pezpallet_broker = 50,
 
-		// Sudo
-		Sudo: pezpallet_sudo = 100,
+		// Index 100 is where Zagros keeps its sudo. This chain has none: its Root is the
+		// relay chain's, arriving over XCM, and a key of its own would be a second one.
 	}
 );
 
@@ -1248,4 +1242,78 @@ impl_runtime_apis! {
 pezcumulus_pezpallet_teyrchain_system::register_validate_block! {
 	Runtime = Runtime,
 	BlockExecutor = pezcumulus_pezpallet_aura_ext::BlockExecutor::<Runtime, Executive>,
+}
+
+/// Root on this chain is the relay chain's, arriving over XCM, and there is no second way to
+/// it. A sudo pallet here would be a key that can reassign cores and replace the runtime
+/// without the relay chain having decided anything.
+#[cfg(test)]
+mod this_chain_has_no_key_of_its_own {
+	use super::*;
+	use pezframe_support::traits::PalletsInfoAccess;
+
+	#[test]
+	fn no_sudo_pallet_is_built_into_the_runtime() {
+		let names: Vec<&str> =
+			AllPalletsWithSystem::infos().into_iter().map(|pallet| pallet.name).collect();
+		assert!(names.contains(&"Broker"), "the pallet list is being read: {names:?}");
+		assert!(!names.contains(&"Sudo"), "Coretime carries a sudo pallet");
+	}
+}
+
+/// A multisig's inner call is dispatched from the multisig's own account, where no proxy
+/// filter follows it. A restricted delegate therefore signs nothing in the principal's name
+/// on a multisig: it may withdraw an approval, and that is all.
+#[cfg(test)]
+mod a_restricted_proxy_approves_nothing_on_a_multisig {
+	use super::*;
+	use pezframe_support::traits::InstanceFilter;
+
+	#[test]
+	fn it_can_cancel_and_cannot_approve_or_execute() {
+		let inner =
+			|| Box::new(RuntimeCall::System(pezframe_system::Call::remark { remark: vec![] }));
+		let signing = || {
+			vec![
+				RuntimeCall::Multisig(pezpallet_multisig::Call::as_multi_threshold_1 {
+					other_signatories: vec![],
+					call: inner(),
+				}),
+				RuntimeCall::Multisig(pezpallet_multisig::Call::as_multi {
+					threshold: 2,
+					other_signatories: vec![],
+					maybe_timepoint: None,
+					call: inner(),
+					max_weight: Weight::zero(),
+				}),
+				RuntimeCall::Multisig(pezpallet_multisig::Call::approve_as_multi {
+					threshold: 2,
+					other_signatories: vec![],
+					maybe_timepoint: None,
+					call_hash: [0u8; 32],
+					max_weight: Weight::zero(),
+				}),
+			]
+		};
+		let cancel = RuntimeCall::Multisig(pezpallet_multisig::Call::cancel_as_multi {
+			threshold: 2,
+			other_signatories: vec![],
+			timepoint: Default::default(),
+			call_hash: [0u8; 32],
+		});
+		for kind in [
+			ProxyType::NonTransfer,
+			ProxyType::CancelProxy,
+			ProxyType::Broker,
+			ProxyType::CoretimeRenewer,
+			ProxyType::OnDemandPurchaser,
+			ProxyType::Collator,
+		] {
+			for call in signing() {
+				assert!(!kind.filter(&call), "{kind:?} let a delegate make {call:?}");
+			}
+		}
+		assert!(ProxyType::NonTransfer.filter(&cancel));
+		assert!(ProxyType::Any.filter(&signing()[0]));
+	}
 }

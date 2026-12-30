@@ -38,7 +38,6 @@ pezpallet-message-queue = { workspace = true }
 pezpallet-multisig = { workspace = true }
 pezpallet-proxy = { workspace = true }
 pezpallet-session = { workspace = true }
-pezpallet-sudo = { workspace = true }
 pezpallet-timestamp = { workspace = true }
 pezpallet-transaction-payment = { workspace = true }
 pezpallet-transaction-payment-rpc-runtime-api = { workspace = true }
@@ -129,7 +128,6 @@ std = [
 	"pezpallet-multisig/std",
 	"pezpallet-proxy/std",
 	"pezpallet-session/std",
-	"pezpallet-sudo/std",
 	"pezpallet-timestamp/std",
 	"pezpallet-transaction-payment-rpc-runtime-api/std",
 	"pezpallet-transaction-payment/std",
@@ -194,7 +192,6 @@ runtime-benchmarks = [
 	"pezpallet-multisig/runtime-benchmarks",
 	"pezpallet-proxy/runtime-benchmarks",
 	"pezpallet-session/runtime-benchmarks",
-	"pezpallet-sudo/runtime-benchmarks",
 	"pezpallet-timestamp/runtime-benchmarks",
 	"pezpallet-transaction-payment-rpc-runtime-api/runtime-benchmarks",
 	"pezpallet-transaction-payment/runtime-benchmarks",
@@ -249,7 +246,6 @@ try-runtime = [
 	"pezpallet-multisig/try-runtime",
 	"pezpallet-proxy/try-runtime",
 	"pezpallet-session/try-runtime",
-	"pezpallet-sudo/try-runtime",
 	"pezpallet-timestamp/try-runtime",
 	"pezpallet-transaction-payment-rpc-runtime-api/try-runtime",
 	"pezpallet-transaction-payment/try-runtime",

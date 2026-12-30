@@ -1,3 +1,8 @@
+// This file is part of PezkuwiChain.
+
+// Copyright (C) Dijital Kurdistan Tech Institute
+// SPDX-License-Identifier: Apache-2.0
+
 //! The names the state starts with. One list for the genesis of every chain and for the seed
 //! migration of a chain already running, so the two cannot drift.
 //!

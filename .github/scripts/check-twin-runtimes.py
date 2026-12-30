@@ -31,6 +31,9 @@ PAIRS = [
 ACCEPTED = {
 	("asset-hub", "Sudo"):
 		"Zagros keeps sudo as a testnet; mainnet's Asset Hub must never have one.",
+	("coretime", "Sudo"):
+		"Zagros keeps sudo as a testnet; mainnet's Coretime takes Root from the relay chain "
+		"alone. Its Root can reassign cores and replace the runtime.",
 	("bridge-hub", "EthereumSystemV2"):
 		"Snowbridge v2 is installed on Zagros only. Recorded as an open item: the same three "
 		"pallets have to reach bridge-hub-pezkuwichain, at these indices.",

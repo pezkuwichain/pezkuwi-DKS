@@ -28,7 +28,13 @@ use pezkuwichain::runtime_types::{
 	xcm::{VersionedAssets, VersionedLocation},
 };
 
-use pezkuwi_subxt::{events::StaticEvent, utils::AccountId32, OnlineClient, PezkuwiConfig};
+use pezkuwi_subxt::{
+	dynamic::{self, Value},
+	events::StaticEvent,
+	tx::{DynamicPayload, Payload},
+	utils::AccountId32,
+	OnlineClient, PezkuwiConfig,
+};
 use pezkuwi_zombienet_sdk::{subxt_signer::sr25519::dev, NetworkConfigBuilder};
 use serde_json::json;
 use std::{fmt::Display, sync::Arc};
@@ -47,6 +53,76 @@ use pezkuwichain::on_demand_assignment_provider::events as on_demand_events;
 type CoretimeRuntimeCall = coretime_api::runtime_types::coretime_pezkuwichain_runtime::RuntimeCall;
 type CoretimeUtilityCall = coretime_api::runtime_types::pezpallet_utility::pezpallet::Call;
 type CoretimeBrokerCall = coretime_api::runtime_types::pezpallet_broker::pezpallet::Call;
+
+/// Wrap an encoded Coretime call in `sudo(xcmPallet.send(Coretime, Transact(Superuser)))`.
+///
+/// The Coretime chain has no key of its own: its Root is the relay chain's. `UnpaidExecution`
+/// comes first because the relay is a location Coretime waives fees for, and without it the
+/// message is dropped for want of an asset to buy execution with. A dropped message does not
+/// fail the relay extrinsic that carried it, so what proves this worked is the sale starting.
+fn relay_root_into_coretime(encoded_call: Vec<u8>) -> DynamicPayload {
+	let dest = Value::unnamed_variant(
+		"V5",
+		vec![Value::named_composite([
+			("parents", Value::u128(0)),
+			(
+				"interior",
+				Value::unnamed_variant(
+					"X1",
+					vec![Value::unnamed_composite(vec![Value::unnamed_variant(
+						"Teyrchain",
+						vec![Value::u128(1005)],
+					)])],
+				),
+			),
+		])],
+	);
+
+	let message = Value::unnamed_variant(
+		"V5",
+		vec![Value::unnamed_composite(vec![
+			Value::named_variant(
+				"UnpaidExecution",
+				[
+					("weight_limit", Value::unnamed_variant("Unlimited", vec![])),
+					("check_origin", Value::unnamed_variant("None", vec![])),
+				],
+			),
+			Value::named_variant(
+				"Transact",
+				[
+					("origin_kind", Value::unnamed_variant("Superuser", vec![])),
+					// v5 carries a fallback weight, used only by a peer too old to weigh the
+					// call itself.
+					(
+						"fallback_max_weight",
+						Value::unnamed_variant(
+							"Some",
+							vec![Value::named_composite([
+								("ref_time", Value::u128(10_000_000_000u128)),
+								("proof_size", Value::u128(1_000_000u128)),
+							])],
+						),
+					),
+					("call", Value::from_bytes(encoded_call)),
+				],
+			),
+		])],
+	);
+
+	let send = dynamic::tx("XcmPallet", "send", vec![dest, message]);
+	dynamic::tx(
+		"Sudo",
+		"sudo_unchecked_weight",
+		vec![
+			send.into_value(),
+			Value::named_composite([
+				("ref_time", Value::u128(1u128)),
+				("proof_size", Value::u128(1u128)),
+			]),
+		],
+	)
+}
 
 // On-demand coretime base fee (set at the genesis)
 const ON_DEMAND_BASE_FEE: u128 = 50_000_000;
@@ -336,37 +412,32 @@ async fn coretime_revenue_test() -> Result<(), anyhow::Error> {
 
 	// Initialize broker and start sales
 
-	para_client
+	let start_sales = coretime_api::tx().utility().batch(vec![
+		CoretimeRuntimeCall::Broker(CoretimeBrokerCall::configure {
+			config: BrokerConfigRecord {
+				advance_notice: 5,
+				interlude_length: 1,
+				leadin_length: 1,
+				region_length: 1,
+				ideal_bulk_proportion: Perbill(100),
+				limit_cores_offered: None,
+				renewal_bump: Perbill(10),
+				contribution_timeout: 5,
+			},
+		}),
+		CoretimeRuntimeCall::Broker(CoretimeBrokerCall::set_lease { task: 1005, until: 1000 }),
+		CoretimeRuntimeCall::Broker(CoretimeBrokerCall::start_sales {
+			end_price: 45_000_000,
+			extra_cores: 2,
+		}),
+	]);
+	let start_sales = start_sales
+		.encode_call_data(&para_client.metadata())
+		.map_err(|e| anyhow!("encoding the broker batch against Coretime's metadata: {e}"))?;
+
+	relay_client
 		.tx()
-		.sign_and_submit_default(
-			&coretime_api::tx().sudo().sudo(CoretimeRuntimeCall::Utility(
-				CoretimeUtilityCall::batch {
-					calls: vec![
-						CoretimeRuntimeCall::Broker(CoretimeBrokerCall::configure {
-							config: BrokerConfigRecord {
-								advance_notice: 5,
-								interlude_length: 1,
-								leadin_length: 1,
-								region_length: 1,
-								ideal_bulk_proportion: Perbill(100),
-								limit_cores_offered: None,
-								renewal_bump: Perbill(10),
-								contribution_timeout: 5,
-							},
-						}),
-						CoretimeRuntimeCall::Broker(CoretimeBrokerCall::set_lease {
-							task: 1005,
-							until: 1000,
-						}),
-						CoretimeRuntimeCall::Broker(CoretimeBrokerCall::start_sales {
-							end_price: 45_000_000,
-							extra_cores: 2,
-						}),
-					],
-				},
-			)),
-			&alice,
-		)
+		.sign_and_submit_default(&relay_root_into_coretime(start_sales), &alice)
 		.await?;
 
 	log::info!("Waiting for a full-length sale to begin");

@@ -725,8 +725,8 @@ fn full_workflow_charlie_dual_chain_partial_unbond() {
 
 		// Noter submits both sources: 100 relay + 150 asset hub = 250 HEZ
 		submit_and_finalize(NOTER, charlie, StakingSource::RelayChain, 100 * UNITS, 0, 0);
-		// The anti flash-stake guard restarts StakingStartBlock on this second,
-		// stake-increasing submission — read it back instead of assuming 500.
+		// A stake that grew keeps only its share of the time behind it, so this second,
+		// stake-increasing submission moves StakingStartBlock — read it back.
 		submit_and_finalize(NOTER, charlie, StakingSource::AssetHub, 150 * UNITS, 0, 0);
 		// 250 HEZ → tier 30
 		assert_eq!(StakingScore::get_staking_score(&charlie).0, 30);
@@ -1119,10 +1119,9 @@ fn max_score_scenario() {
 
 		// Dual-chain max: 500 relay + 500 asset hub = 1000 HEZ → tier 50
 		submit_and_finalize(NOTER, USER_STASH, StakingSource::RelayChain, 500 * UNITS, 0, 0);
-		// The anti flash-stake guard (pre-existing, see receive_staking_details'
-		// docs) restarts StakingStartBlock on this second, stake-increasing
-		// submission — so "start" for duration purposes is wherever this
-		// finalizes, not block 1. Read it back instead of assuming block 1.
+		// A stake that grew keeps only its share of the time behind it, so this second,
+		// stake-increasing submission moves StakingStartBlock: "start" for duration
+		// purposes is not block 1. Read it back instead of assuming block 1.
 		submit_and_finalize(NOTER, USER_STASH, StakingSource::AssetHub, 500 * UNITS, 0, 0);
 		assert_eq!(StakingScore::get_staking_score(&USER_STASH).0, 50);
 		let effective_start = StakingStartBlock::<Test>::get(USER_STASH).unwrap();
@@ -2085,15 +2084,97 @@ mod noter_accountability {
 	#[test]
 	fn a_lapse_does_not_launder_a_flash_stake() {
 		ExtBuilder.build_and_execute(|| {
-			held_for_months();
+			let (start, _) = held_for_months();
 			submit_and_finalize(NOTER, USER_STASH, StakingSource::RelayChain, 0, 0, 0);
 			submit_and_finalize(NOTER, USER_STASH, StakingSource::RelayChain, 50_000 * UNITS, 0, 0);
+			// A hundred times the stake keeps a hundredth of the time, measured against the
+			// stake before the lapse.
+			let now = System::block_number();
 			assert_eq!(
 				StakingStartBlock::<Test>::get(USER_STASH),
-				Some(System::block_number()),
+				Some(now - (now - start) / 100),
 				"a larger stake after a lapse kept the old clock"
 			);
 		});
+	}
+
+	/// The time behind a stake is kept in the proportion the old stake bears to the new.
+	#[test]
+	fn a_stake_that_doubles_keeps_half_its_time() {
+		ExtBuilder.build_and_execute(|| {
+			let (start, _) = held_for_months();
+			submit_and_finalize(NOTER, USER_STASH, StakingSource::RelayChain, 1_000 * UNITS, 0, 0);
+			let now = System::block_number();
+			assert_eq!(StakingStartBlock::<Test>::get(USER_STASH), Some(now - (now - start) / 2));
+		});
+	}
+
+	/// Opting in early and waiting with nothing staked banks no time: what a larger stake
+	/// keeps is a share of the time the stake was held, not of the time since the opt-in.
+	#[test]
+	fn time_waited_without_a_stake_is_not_kept() {
+		ExtBuilder.build_and_execute(|| {
+			assert_ok!(StakingScore::start_score_tracking(RuntimeOrigin::signed(USER_STASH)));
+			System::set_block_number(System::block_number() + 24 * MONTH_IN_BLOCKS as u64);
+			submit_and_finalize(NOTER, USER_STASH, StakingSource::RelayChain, 50 * UNITS, 0, 0);
+			System::set_block_number(System::block_number() + MONTH_IN_BLOCKS as u64);
+			let origin = StakingScore::duration_origin(&USER_STASH).unwrap();
+
+			submit_and_finalize(NOTER, USER_STASH, StakingSource::RelayChain, 500 * UNITS, 0, 0);
+			let now = System::block_number();
+			assert_eq!(
+				StakingScore::duration_origin(&USER_STASH),
+				Some(now - (now - origin) / 10),
+				"a tenfold stake keeps a tenth of the month it was held, and none of the two years"
+			);
+		});
+	}
+
+	/// A reward compounded into the stake is an increase too, and anybody may report it.
+	/// It costs the holder a block at most, not the months behind the stake.
+	#[test]
+	fn a_planck_more_does_not_cost_the_months() {
+		ExtBuilder.build_and_execute(|| {
+			let (start, _) = held_for_months();
+			let before = StakingScore::get_staking_score(&USER_STASH);
+			submit_and_finalize(
+				NOTER,
+				USER_STASH,
+				StakingSource::RelayChain,
+				500 * UNITS + 1,
+				0,
+				0,
+			);
+			let moved = StakingStartBlock::<Test>::get(USER_STASH).unwrap() - start;
+			assert!(moved <= 1, "one planck moved the clock {moved} blocks");
+			assert_eq!(StakingScore::get_staking_score(&USER_STASH).0, before.0);
+		});
+	}
+
+	/// Growing a little at a time keeps no more than growing at once.
+	#[test]
+	fn small_steps_keep_no_more_time_than_one_step() {
+		let grown = |steps: u128| {
+			let mut kept = 0;
+			ExtBuilder.build_and_execute(|| {
+				held_for_months();
+				for step in 1..=steps {
+					assert_ok!(StakingScore::receive_staking_details(
+						RuntimeOrigin::root(),
+						USER_STASH,
+						StakingSource::RelayChain,
+						500 * UNITS + 500 * UNITS * step / steps,
+						0,
+						0
+					));
+				}
+				kept = System::block_number() - StakingStartBlock::<Test>::get(USER_STASH).unwrap();
+			});
+			kept
+		};
+		let (at_once, in_steps) = (grown(1), grown(200));
+		assert!(in_steps <= at_once, "{in_steps} blocks kept in steps, {at_once} at once");
+		assert!(at_once - in_steps <= 200, "rounding cost more than a block a step");
 	}
 }
 
@@ -2256,23 +2337,24 @@ mod tiers {
 	}
 
 	#[test]
-	fn a_clock_that_restarts_is_rescheduled_from_its_new_start() {
+	fn a_clock_that_moves_is_rescheduled_from_its_new_start() {
 		ExtBuilder::default().build_and_execute(|| {
 			run_to(1);
 			assert_ok!(StakingScore::start_score_tracking(RuntimeOrigin::signed(USER_STASH)));
 			stake(USER_STASH, 500);
 			let first = CrossingsScheduledFrom::<Test>::get(USER_STASH).unwrap();
 
-			// More stake restarts the clock.
+			// More stake moves the clock forward: five ninths of the two months are kept.
 			run_to(2 * M);
 			stake(USER_STASH, 900);
 			let second = CrossingsScheduledFrom::<Test>::get(USER_STASH).unwrap();
 			assert!(second > first);
+			let now = System::block_number();
+			assert!(second + M < now, "the first month should already be behind it");
+			// The dates still ahead are written from the new start; one already behind is not.
 			for months in TIER_MONTHS {
-				assert!(TierCrossings::<Test>::contains_key(
-					second + u64::from(months) * M,
-					USER_STASH
-				));
+				let at = second + u64::from(months) * M;
+				assert_eq!(TierCrossings::<Test>::contains_key(at, USER_STASH), at > now);
 			}
 		});
 	}

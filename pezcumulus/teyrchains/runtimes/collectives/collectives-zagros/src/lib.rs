@@ -380,27 +380,60 @@ impl Default for ProxyType {
 }
 impl InstanceFilter<RuntimeCall> for ProxyType {
 	fn filter(&self, c: &RuntimeCall) -> bool {
+		// A salary is paid to its member. Naming somebody else to receive it is a transfer,
+		// whichever restricted type the delegate holds.
+		if !matches!(self, ProxyType::Any)
+			&& matches!(
+				c,
+				RuntimeCall::AmbassadorSalary(pezpallet_salary::Call::payout_other { .. })
+					| RuntimeCall::SecretarySalary(pezpallet_salary::Call::payout_other { .. })
+			) {
+			return false;
+		}
 		match self {
 			ProxyType::Any => true,
-			ProxyType::NonTransfer => !matches!(c, RuntimeCall::Balances { .. }),
+			// An allowlist, as on the other system chains. The deny-list it replaces refused
+			// balances alone and left `PezkuwiXcm` open, whose `execute` moves the principal's
+			// funds. A pallet added to the runtime is closed to delegates until it is listed
+			// here. It holds what the narrower types below hold, which `is_superset` promises.
+			ProxyType::NonTransfer => match c {
+				RuntimeCall::System(..)
+				| RuntimeCall::Utility(..)
+				// A multisig's inner call runs from the multisig's own account, past this
+				// filter: a delegate may withdraw the principal's approval and nothing more.
+				| RuntimeCall::Multisig(pezpallet_multisig::Call::cancel_as_multi { .. })
+				| RuntimeCall::Proxy(..)
+				| RuntimeCall::Session(..)
+				| RuntimeCall::CollatorSelection(..)
+				| RuntimeCall::AllianceMotion(..)
+				| RuntimeCall::Alliance(..)
+				| RuntimeCall::AmbassadorCollective(..)
+				| RuntimeCall::AmbassadorReferenda(..)
+				| RuntimeCall::AmbassadorContent(..)
+				| RuntimeCall::AmbassadorCore(..)
+				| RuntimeCall::AmbassadorSalary(..)
+				| RuntimeCall::SecretaryCollective(..)
+				| RuntimeCall::SecretarySalary(..) => true,
+				_ => false,
+			},
 			ProxyType::CancelProxy => matches!(
 				c,
 				RuntimeCall::Proxy(pezpallet_proxy::Call::reject_announcement { .. })
 					| RuntimeCall::Utility { .. }
-					| RuntimeCall::Multisig { .. }
+					| RuntimeCall::Multisig(pezpallet_multisig::Call::cancel_as_multi { .. })
 			),
 			ProxyType::Collator => matches!(
 				c,
 				RuntimeCall::CollatorSelection { .. }
 					| RuntimeCall::Utility { .. }
-					| RuntimeCall::Multisig { .. }
+					| RuntimeCall::Multisig(pezpallet_multisig::Call::cancel_as_multi { .. })
 			),
 			ProxyType::Alliance => matches!(
 				c,
 				RuntimeCall::AllianceMotion { .. }
 					| RuntimeCall::Alliance { .. }
 					| RuntimeCall::Utility { .. }
-					| RuntimeCall::Multisig { .. }
+					| RuntimeCall::Multisig(pezpallet_multisig::Call::cancel_as_multi { .. })
 			),
 			ProxyType::Ambassador => matches!(
 				c,
@@ -410,14 +443,14 @@ impl InstanceFilter<RuntimeCall> for ProxyType {
 					| RuntimeCall::AmbassadorCore { .. }
 					| RuntimeCall::AmbassadorSalary { .. }
 					| RuntimeCall::Utility { .. }
-					| RuntimeCall::Multisig { .. }
+					| RuntimeCall::Multisig(pezpallet_multisig::Call::cancel_as_multi { .. })
 			),
 			ProxyType::Secretary => matches!(
 				c,
 				RuntimeCall::SecretaryCollective { .. }
 					| RuntimeCall::SecretarySalary { .. }
 					| RuntimeCall::Utility { .. }
-					| RuntimeCall::Multisig { .. }
+					| RuntimeCall::Multisig(pezpallet_multisig::Call::cancel_as_multi { .. })
 			),
 		}
 	}
@@ -1435,4 +1468,83 @@ impl pezpallet_state_trie_migration::Config for Runtime {
 	type WeightInfo = pezpallet_state_trie_migration::weights::BizinikiwiWeight<Runtime>;
 
 	type MaxKeyLen = MigrationMaxKeyLen;
+}
+
+/// A multisig's inner call is dispatched from the multisig's own account, where no proxy
+/// filter follows it. A restricted delegate therefore signs nothing in the principal's name
+/// on a multisig: it may withdraw an approval, and that is all.
+#[cfg(test)]
+mod a_restricted_proxy_approves_nothing_on_a_multisig {
+	use super::*;
+	use pezframe_support::traits::InstanceFilter;
+
+	#[test]
+	fn it_can_cancel_and_cannot_approve_or_execute() {
+		let inner =
+			|| Box::new(RuntimeCall::System(pezframe_system::Call::remark { remark: vec![] }));
+		let signing = || {
+			vec![
+				RuntimeCall::Multisig(pezpallet_multisig::Call::as_multi_threshold_1 {
+					other_signatories: vec![],
+					call: inner(),
+				}),
+				RuntimeCall::Multisig(pezpallet_multisig::Call::as_multi {
+					threshold: 2,
+					other_signatories: vec![],
+					maybe_timepoint: None,
+					call: inner(),
+					max_weight: Weight::zero(),
+				}),
+				RuntimeCall::Multisig(pezpallet_multisig::Call::approve_as_multi {
+					threshold: 2,
+					other_signatories: vec![],
+					maybe_timepoint: None,
+					call_hash: [0u8; 32],
+					max_weight: Weight::zero(),
+				}),
+			]
+		};
+		let cancel = RuntimeCall::Multisig(pezpallet_multisig::Call::cancel_as_multi {
+			threshold: 2,
+			other_signatories: vec![],
+			timepoint: Default::default(),
+			call_hash: [0u8; 32],
+		});
+		for kind in [
+			ProxyType::NonTransfer,
+			ProxyType::CancelProxy,
+			ProxyType::Collator,
+			ProxyType::Alliance,
+			ProxyType::Ambassador,
+			ProxyType::Secretary,
+		] {
+			for call in signing() {
+				assert!(!kind.filter(&call), "{kind:?} let a delegate make {call:?}");
+			}
+		}
+		assert!(ProxyType::NonTransfer.filter(&cancel));
+		// The allowlist: a pallet that is not named is closed, the XCM pallet among them.
+		let execute = RuntimeCall::PezkuwiXcm(pezpallet_xcm::Call::execute {
+			message: Box::new(xcm::VersionedXcm::from(xcm::latest::Xcm::<RuntimeCall>(vec![]))),
+			max_weight: Weight::zero(),
+		});
+		assert!(!ProxyType::NonTransfer.filter(&execute));
+		// A salary goes to its member: no restricted delegate names another receiver.
+		let elsewhere: AccountId = [7u8; 32].into();
+		for redirect in [
+			RuntimeCall::AmbassadorSalary(pezpallet_salary::Call::payout_other {
+				beneficiary: elsewhere.clone(),
+			}),
+			RuntimeCall::SecretarySalary(pezpallet_salary::Call::payout_other {
+				beneficiary: elsewhere.clone(),
+			}),
+		] {
+			for kind in [ProxyType::NonTransfer, ProxyType::Ambassador, ProxyType::Secretary] {
+				assert!(!kind.filter(&redirect), "{kind:?} let a delegate make {redirect:?}");
+			}
+		}
+		assert!(ProxyType::Ambassador
+			.filter(&RuntimeCall::AmbassadorSalary(pezpallet_salary::Call::payout {})));
+		assert!(ProxyType::Any.filter(&signing()[0]));
+	}
 }

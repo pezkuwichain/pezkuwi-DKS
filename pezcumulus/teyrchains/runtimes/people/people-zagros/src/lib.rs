@@ -450,10 +450,48 @@ pub type RootOrParliament = EitherOfDiverse<
 /// Two thirds of the bench -- eight of eleven. It used to accept any single member, which
 /// meant the powers behind it (citizenship, impeachment, fraud) each had eleven independent
 /// keys. A court convenes and rules; one judge acting alone is not the court.
-pub type RootOrDiwan = EitherOfDiverse<
-	EnsureRoot<AccountId>,
-	pezpallet_collective::EnsureProportionAtLeast<AccountId, people::DiwanCollective, 2, 3>,
->;
+pub type RootOrDiwan = EitherOfDiverse<EnsureRoot<AccountId>, TheDiwanAsACourt>;
+
+/// The Diwan ruling: two thirds of the judges who sit, and never fewer than a majority of the
+/// whole bench.
+///
+/// Two thirds is counted over the seats that are filled, so that a silent seat leaving the
+/// bench lets the rest resume. Counted that way alone, a bench of one is a court of one, and
+/// the President's five appointees are a court while the house's six seats stand empty. The
+/// floor is the majority of the eleven -- six: the appointed half cannot reach it without an
+/// elected judge, and the elected half can.
+pub struct TheDiwanAsACourt;
+impl pezframe_support::traits::EnsureOrigin<RuntimeOrigin> for TheDiwanAsACourt {
+	type Success = ();
+
+	fn try_origin(o: RuntimeOrigin) -> Result<Self::Success, RuntimeOrigin> {
+		use pezframe_support::traits::OriginTrait;
+		type Bench = pezpallet_collective::RawOrigin<AccountId, people::DiwanCollective>;
+		let ruling: Result<&Bench, _> = o.caller().try_into();
+		match ruling {
+			Ok(Bench::Members(ayes, seated))
+				if ayes.saturating_mul(3) >= seated.saturating_mul(2)
+					&& *ayes >= Self::fewest_ayes() =>
+			{
+				Ok(())
+			},
+			_ => Err(o),
+		}
+	}
+
+	#[cfg(feature = "runtime-benchmarks")]
+	fn try_successful_origin() -> Result<RuntimeOrigin, ()> {
+		let all = <Runtime as pezpallet_welati::Config>::DiwanSize::get();
+		Ok(pezpallet_collective::RawOrigin::<AccountId, people::DiwanCollective>::Members(all, all)
+			.into())
+	}
+}
+impl TheDiwanAsACourt {
+	/// The fewest ayes that are a ruling, however few judges sit.
+	pub fn fewest_ayes() -> u32 {
+		<Runtime as pezpallet_welati::Config>::DiwanSize::get() / 2 + 1
+	}
+}
 
 /// Two thirds of the bench -- and Root, but only until there is a bench.
 ///
@@ -477,9 +515,7 @@ impl pezframe_support::traits::EnsureOrigin<RuntimeOrigin> for RegisterAuthority
 	type Success = ();
 
 	fn try_origin(o: RuntimeOrigin) -> Result<Self::Success, RuntimeOrigin> {
-		type Bench =
-			pezpallet_collective::EnsureProportionAtLeast<AccountId, people::DiwanCollective, 2, 3>;
-		match Bench::try_origin(o) {
+		match TheDiwanAsACourt::try_origin(o) {
 			Ok(_) => Ok(()),
 			Err(o) => {
 				let seated =
@@ -686,7 +722,7 @@ impl InstanceFilter<RuntimeCall> for ProxyType {
 					RuntimeCall::Session(..) |
 					RuntimeCall::CollatorSelection(..) |
 					RuntimeCall::Utility(..) |
-					RuntimeCall::Multisig(..) |
+					RuntimeCall::Multisig(pezpallet_multisig::Call::cancel_as_multi { .. }) |
 					RuntimeCall::Proxy(..) |
 					// Unlocking what has vested is the principal's own money staying put;
 					// `vested_transfer` and `force_*` are not listed.
@@ -767,27 +803,27 @@ impl InstanceFilter<RuntimeCall> for ProxyType {
 				c,
 				RuntimeCall::Proxy(pezpallet_proxy::Call::reject_announcement { .. })
 					| RuntimeCall::Utility { .. }
-					| RuntimeCall::Multisig { .. }
+					| RuntimeCall::Multisig(pezpallet_multisig::Call::cancel_as_multi { .. })
 			),
 			ProxyType::Identity => {
 				matches!(
 					c,
 					RuntimeCall::Identity { .. }
 						| RuntimeCall::Utility { .. }
-						| RuntimeCall::Multisig { .. }
+						| RuntimeCall::Multisig(pezpallet_multisig::Call::cancel_as_multi { .. })
 				)
 			},
 			ProxyType::IdentityJudgement => matches!(
 				c,
 				RuntimeCall::Identity(pezpallet_identity::Call::provide_judgement { .. })
 					| RuntimeCall::Utility(..)
-					| RuntimeCall::Multisig { .. }
+					| RuntimeCall::Multisig(pezpallet_multisig::Call::cancel_as_multi { .. })
 			),
 			ProxyType::Collator => matches!(
 				c,
 				RuntimeCall::CollatorSelection { .. }
 					| RuntimeCall::Utility { .. }
-					| RuntimeCall::Multisig { .. }
+					| RuntimeCall::Multisig(pezpallet_multisig::Call::cancel_as_multi { .. })
 			),
 		}
 	}
@@ -1643,4 +1679,60 @@ impl pezpallet_parameters::Config for Runtime {
 pezcumulus_pezpallet_teyrchain_system::register_validate_block! {
 	Runtime = Runtime,
 	BlockExecutor = pezcumulus_pezpallet_aura_ext::BlockExecutor::<Runtime, Executive>,
+}
+
+/// A multisig's inner call is dispatched from the multisig's own account, where no proxy
+/// filter follows it. A restricted delegate therefore signs nothing in the principal's name
+/// on a multisig: it may withdraw an approval, and that is all.
+#[cfg(test)]
+mod a_restricted_proxy_approves_nothing_on_a_multisig {
+	use super::*;
+	use pezframe_support::traits::InstanceFilter;
+
+	#[test]
+	fn it_can_cancel_and_cannot_approve_or_execute() {
+		let inner =
+			|| Box::new(RuntimeCall::System(pezframe_system::Call::remark { remark: vec![] }));
+		let signing = || {
+			vec![
+				RuntimeCall::Multisig(pezpallet_multisig::Call::as_multi_threshold_1 {
+					other_signatories: vec![],
+					call: inner(),
+				}),
+				RuntimeCall::Multisig(pezpallet_multisig::Call::as_multi {
+					threshold: 2,
+					other_signatories: vec![],
+					maybe_timepoint: None,
+					call: inner(),
+					max_weight: Weight::zero(),
+				}),
+				RuntimeCall::Multisig(pezpallet_multisig::Call::approve_as_multi {
+					threshold: 2,
+					other_signatories: vec![],
+					maybe_timepoint: None,
+					call_hash: [0u8; 32],
+					max_weight: Weight::zero(),
+				}),
+			]
+		};
+		let cancel = RuntimeCall::Multisig(pezpallet_multisig::Call::cancel_as_multi {
+			threshold: 2,
+			other_signatories: vec![],
+			timepoint: Default::default(),
+			call_hash: [0u8; 32],
+		});
+		for kind in [
+			ProxyType::NonTransfer,
+			ProxyType::CancelProxy,
+			ProxyType::Identity,
+			ProxyType::IdentityJudgement,
+			ProxyType::Collator,
+		] {
+			for call in signing() {
+				assert!(!kind.filter(&call), "{kind:?} let a delegate make {call:?}");
+			}
+		}
+		assert!(ProxyType::NonTransfer.filter(&cancel));
+		assert!(ProxyType::Any.filter(&signing()[0]));
+	}
 }

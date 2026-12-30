@@ -1,3 +1,8 @@
+// This file is part of Bizinikiwi.
+
+// Copyright (C) Dijital Kurdistan Tech Institute
+// SPDX-License-Identifier: Apache-2.0
+
 // Generated from libsecp256k1 0.7.2: (r || s, v, prehash, what parse_overflowing_slice + recover
 // returned). See `recover_overflowing`. Do not edit by hand.
 pub const VECTORS: &[(&str, u8, &str, Result<&str, crate::ecdsa::OverflowingRecoverError>)] = &[

@@ -57,7 +57,6 @@ fn coretime_pezkuwichain_genesis(
 				.collect(),
 		},
 		pezkuwi_xcm: PezkuwiXcmConfig { safe_xcm_version: Some(SAFE_XCM_VERSION) },
-		sudo: SudoConfig { key: Some(Sr25519Keyring::Alice.to_account_id()) }
 	})
 }
 

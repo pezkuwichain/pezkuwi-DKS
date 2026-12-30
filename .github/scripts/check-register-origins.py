@@ -61,6 +61,8 @@ OK_LEAF = [
     (re.compile(r"^EnsureRoot(WithSuccess)?\b"), "root"),
     (re.compile(r"^pezframe_system::EnsureRoot"), "root"),
     (re.compile(r"^pezpallet_collective::Ensure\w+<[^>]*?(\w+Collective)"), "collective"),
+    (re.compile(r"^pezpallet_collective::RawOrigin<[^>]*?(\w+Collective)"),
+     "collective, its vote counted by hand"),
     # Single-holder offices only, and which those are is read out of `is_unique_role` below
     # rather than listed here. One person holds the tiki, so "the holder decided" and "the
     # office decided" are the same sentence.
@@ -81,6 +83,7 @@ BAD_LEAF = [
     # member, it should say so here with a reason rather than ride on the resemblance.
     (re.compile(r"Ensure(Parlementer|EndameDiwane|Endam)\w*"),
      "one member of a body, standing in for the body"),
+    (re.compile(r"RawOrigin::Member$"), "one member of a body, standing in for the body"),
     (re.compile(r"pezpallet_custom_origins::"), "a referendum track; check its tally"),
     (re.compile(r"governance::(WelatiElection|WelatiAdmin|CitizenshipAdmin)"),
      "a referendum track; check its tally"),
@@ -199,6 +202,7 @@ def hand_written(text):
         found = re.findall(
             r"(pezpallet_collective::Ensure\w+::?<[^>]*?\w+Collective[^>]*>"
             r"|pezpallet_collective::Ensure\w+<[^>]*?\w+Collective[^>]*>"
+            r"|pezpallet_collective::RawOrigin::?<[^>]*?\w+Collective[^>]*>"
             r"|pezframe_system::ensure_root"
             r"|EnsureRoot::<\w+>"
             r"|EnsureRoot<\w+>"
@@ -207,6 +211,11 @@ def hand_written(text):
             r"|EnsureSigned\w*"
             r"|EnsureXcm<[^>]*>"
             r"|pezpallet_custom_origins::\w+)", body)
+        # A body that counts a collective's vote itself. `Members(ayes, seated)` is the body
+        # deciding; `Member(who)` is one of its members, and reading that variant is refused
+        # below like any other single member standing in.
+        if re.search(r"\bMember\(", body):
+            found.append("pezpallet_collective::RawOrigin::Member")
         out[name] = [f.replace("pezframe_system::ensure_root", "EnsureRoot<AccountId>")
                      .replace("::<", "<") for f in found] or ["<body names no origin>"]
     return out

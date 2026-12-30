@@ -3668,7 +3668,6 @@ dependencies = [
  "pezpallet-multisig",
  "pezpallet-proxy",
  "pezpallet-session",
- "pezpallet-sudo",
  "pezpallet-timestamp",
  "pezpallet-transaction-payment",
  "pezpallet-transaction-payment-rpc-runtime-api",

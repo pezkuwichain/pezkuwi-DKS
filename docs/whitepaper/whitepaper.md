@@ -469,7 +469,11 @@ check for themselves, and no body is given the power to choose whose absence cou
 every body that could hold it is one the court exists to rule on.
 
 Vacating is itself the repair: two thirds is counted over the members who sit, so a bench of
-seven needs five rather than eight, and the court resumes the moment the silent seats leave it.
+nine needs six rather than eight, and the court resumes the moment the silent seats leave it.
+Under that count sits a floor: a ruling needs six ayes, the majority of the eleven, however few
+sit. A bench of one is not a court, and the President's five cannot rule without a judge the
+house elected, while the house's six can; a bench of five or fewer rules nothing until it is
+refilled.
 Refilling is the slower half — the President may appoint into a vacancy at once, while an
 elected seat waits for the court's next scheduled election. Removal for cause remains
 impossible; absence is not cause, and treating it as such would be the loophole this rule
@@ -624,6 +628,13 @@ requires something at risk.
 Stake carries the lowest weight of the four, and its own scale saturates: the amount tiers stop rewarding size above 750 HEZ, and the largest
 remaining multiplier comes from *holding for twelve months*, not from holding more. Beyond a
 modest threshold, patience buys more standing than wealth does.
+
+**A stake that grows is younger in the measure it grew.** The time behind a stake is kept in
+the proportion the old stake bears to the new one: adding a hundredth costs a hundredth of the
+time, doubling the stake halves it, and a stake made a hundred times larger keeps a hundredth.
+Growing in steps arrives where growing at once does, so nothing is gained by splitting an
+increase, and a reward compounded into the stake costs next to nothing. Twelve months cannot be
+earned on a little and then spent on a lot.
 
 **Offices are excluded.** Holding an office adds nothing to the tiki component — the code
 filters offices out before summing. Otherwise power would compound: an office would raise
