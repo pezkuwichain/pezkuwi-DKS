@@ -27,10 +27,8 @@ use serde::{Deserialize, Serialize};
 #[cfg(feature = "zagros-native")]
 use zagros_runtime as zagros;
 
-#[cfg(feature = "zagros-native")]
-const ZAGROS_STAGING_TELEMETRY_URL: &str = "wss://telemetry.pezkuwichain.io/submit/";
 #[cfg(feature = "pezkuwichain-native")]
-const PEZKUWICHAIN_STAGING_TELEMETRY_URL: &str = "wss://telemetry.pezkuwichain.io/submit/";
+const PEZKUWICHAIN_TELEMETRY_URL: &str = "wss://telemetry.pezkuwichain.io/submit/";
 #[cfg(any(feature = "zagros-native", feature = "pezkuwichain-native"))]
 const DEFAULT_PROTOCOL_ID: &str = "hez";
 
@@ -95,49 +93,11 @@ pub fn pezkuwichain_mainnet_config() -> Result<PezkuwichainChainSpec, String> {
 	.with_chain_type(ChainType::Live)
 	.with_genesis_config_preset_name("genesis")
 	.with_telemetry_endpoints(
-		TelemetryEndpoints::new(vec![(PEZKUWICHAIN_STAGING_TELEMETRY_URL.to_string(), 0)])
+		TelemetryEndpoints::new(vec![(PEZKUWICHAIN_TELEMETRY_URL.to_string(), 0)])
 			.expect("Pezkuwichain Mainnet telemetry url is valid; qed"),
 	)
 	.with_protocol_id(DEFAULT_PROTOCOL_ID)
 	.with_properties(pezkuwichain_chain_spec_properties())
-	.build())
-}
-
-/// Zagros staging testnet config.
-#[cfg(feature = "zagros-native")]
-pub fn zagros_staging_testnet_config() -> Result<ZagrosChainSpec, String> {
-	Ok(ZagrosChainSpec::builder(
-		zagros::WASM_BINARY.ok_or("Zagros development wasm not available")?,
-		Default::default(),
-	)
-	.with_name("Zagros Staging Testnet")
-	.with_id("zagros_staging_testnet")
-	.with_chain_type(ChainType::Live)
-	.with_genesis_config_preset_name("pezstaging_testnet")
-	.with_telemetry_endpoints(
-		TelemetryEndpoints::new(vec![(ZAGROS_STAGING_TELEMETRY_URL.to_string(), 0)])
-			.expect("Zagros Staging telemetry url is valid; qed"),
-	)
-	.with_protocol_id(DEFAULT_PROTOCOL_ID)
-	.build())
-}
-
-/// Pezkuwichain staging testnet config.
-#[cfg(feature = "pezkuwichain-native")]
-pub fn pezkuwichain_staging_testnet_config() -> Result<PezkuwichainChainSpec, String> {
-	Ok(PezkuwichainChainSpec::builder(
-		pezkuwichain::WASM_BINARY.ok_or("Pezkuwichain development wasm not available")?,
-		Default::default(),
-	)
-	.with_name("Pezkuwichain Staging Testnet")
-	.with_id("pezkuwichain_staging_testnet")
-	.with_chain_type(ChainType::Live)
-	.with_genesis_config_preset_name("pezstaging_testnet")
-	.with_telemetry_endpoints(
-		TelemetryEndpoints::new(vec![(PEZKUWICHAIN_STAGING_TELEMETRY_URL.to_string(), 0)])
-			.expect("Pezkuwichain Staging telemetry url is valid; qed"),
-	)
-	.with_protocol_id(DEFAULT_PROTOCOL_ID)
 	.build())
 }
 
