@@ -407,7 +407,7 @@ is counted, and the elected house then fills it.
 once rather than at the end of a term nobody is serving, and that holds for the bodies as well
 as for the single-holder offices: a house that lost every seat cannot vote itself back, and an
 elected seat on the court has no other route to being refilled — the President fills an
-appointed vacancy the moment one opens, but the elected six are the house's to seat. In the
+appointed vacancy the moment one opens, but the elected six are the house's to seat. A judge the President appointed does not stand for one of them; one the house elected may stand again. In the
 meantime the Speaker acts for an absent President, which is the ordinary rule: the presiding
 officer of the elected house, chosen by that house, and already in the country's confidence.
 
@@ -659,7 +659,7 @@ The first, for stake on the Asset Hub, needs nobody's word: anyone may submit a 
 reaches the account's bond under a relay block this chain has kept, and the proof either hashes
 to that block or is refused. It is free when it changes what is recorded, so a fall in somebody
 else's stake is as cheap to report as a rise in one's own, and it overrides any figure a notary
-has filed. An account that proves its own stake locks 1 HEZ behind it, and the stake then counts
+has filed. A proof that carries more than the reading of it needs, by over two kibibytes, is still taken and pays its fee: the refund is for the proof, not for whatever is sent with it. An account that proves its own stake locks 1 HEZ behind it, and the stake then counts
 as still there without anyone confirming it again. Whoever proves that the stake has since fallen by
 more than one percent is paid that HEZ, so a stake withdrawn the day after its proof is worth
 someone's while to report. An account that tells its own fall keeps the deposit, and has it back
