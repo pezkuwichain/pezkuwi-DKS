@@ -3028,6 +3028,34 @@ mod tests {
 			});
 		}
 
+		/// A proof padded with nodes nothing reads is a true proof and is taken, but it is
+		/// not carried for nothing. The refund was for any proof that changed the record,
+		/// so each change on the hub bought a free transaction here of up to the size limit.
+		#[test]
+		fn a_padded_proof_is_taken_and_paid_for() {
+			pezsp_io::TestExternalities::default().execute_with(|| {
+				let who = AccountId::from(fx::STAKER);
+				setup(&who);
+				let mut padded = nodes(fx::STAKER_PROOF);
+				padded
+					.push(vec![0xAB; pezpallet_staking_score::FREE_PROOF_SLACK_BYTES as usize + 1]);
+				let post = Score::prove_stake(
+					RuntimeOrigin::signed(AccountId::from([9u8; 32])),
+					who.clone(),
+					fx::RELAY_BLOCK,
+					nodes(fx::RELAY_PROOF),
+					padded,
+				)
+				.expect("proves");
+				assert_eq!(post.pays_fee, pezframe_support::dispatch::Pays::Yes);
+				assert_eq!(
+					CachedStakingDetails::<Runtime>::get(&who, StakingSource::AssetHub)
+						.map(|d| d.staked_amount),
+					Some(fx::STAKER_ACTIVE)
+				);
+			});
+		}
+
 		#[test]
 		fn a_proof_supersedes_a_noters_figure_still_in_its_window() {
 			pezsp_io::TestExternalities::default().execute_with(|| {

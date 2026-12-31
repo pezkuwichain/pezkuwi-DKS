@@ -120,6 +120,12 @@ pub mod pezpallet {
 	/// a pool and its account. Measured at about 6 KiB on Zagros; a large state deepens the
 	/// tries, not by an order of magnitude.
 	pub const MAX_PROOF_KIB: u32 = 64;
+	/// How many bytes a proof may carry beyond the nodes that are read and still be refunded.
+	/// Whoever builds a proof asks for the keys they expect to be read, and the reader stops
+	/// early where a record is absent: the proof a live node returned for a pool member
+	/// carries one branch the reader never opens. A few such nodes are tolerated; a proof
+	/// padded toward `MAX_PROOF_KIB` is paid for by whoever padded it.
+	pub const FREE_PROOF_SLACK_BYTES: u32 = 2 * 1024;
 	/// A proven stake below the recorded one by more than one part in this many has fallen,
 	/// for the deposit behind a mark. Under it the drop is a pool's rounding moving as members
 	/// come and go, which the account did nothing to cause.
@@ -1054,19 +1060,23 @@ pub mod pezpallet {
 
 			let account: [u8; 32] =
 				who.encode().try_into().map_err(|_| Error::<T>::InvalidProof)?;
-			let hub_root = crate::hub_proof::hub_state_root(
+			let (hub_root, relay_unused) = crate::hub_proof::hub_state_root_and_unused(
 				relay_root,
 				&relay_proof,
 				T::AssetHubParaId::get(),
 			)
 			.map_err(|_| Error::<T>::InvalidProof)?;
-			let stake = crate::hub_proof::hub_stake(
+			let (stake, hub_unused) = crate::hub_proof::hub_stake_and_unused(
 				hub_root,
 				&hub_proof,
 				&account,
 				T::HubPoolsPalletId::get(),
 			)
 			.map_err(|_| Error::<T>::InvalidProof)?;
+			// A proof that carries nodes nothing read is still a true proof, and it is taken.
+			// It is not carried for nothing: the refund below is for the work of telling the
+			// chain what changed, and padding is not that work.
+			let padded = relay_unused.saturating_add(hub_unused) > FREE_PROOF_SLACK_BYTES;
 
 			ProvenAt::<T>::insert(&who, relay_block);
 			let staked: T::Balance = stake.staked.into();
@@ -1115,7 +1125,7 @@ pub mod pezpallet {
 			if !staked.is_zero() && mark {
 				Self::mark_stake(&who);
 			}
-			Ok(Pays::No.into())
+			Ok(if padded { Pays::Yes } else { Pays::No }.into())
 		}
 	}
 
