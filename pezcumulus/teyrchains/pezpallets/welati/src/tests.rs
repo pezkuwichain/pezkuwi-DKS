@@ -419,6 +419,144 @@ fn nominate_official_works() {
 	});
 }
 
+/// A nomination is the office's work, and it leaves nothing behind that nobody can remove.
+///
+/// It was free whether or not it succeeded, took any account for a nominee, had no limit and
+/// was never cleared, so one minister's key could write records into the state for as long
+/// as it liked at no cost (audit 2026-12-22, GOV-3).
+mod a_nomination_is_bounded_and_can_be_closed {
+	use super::*;
+	use crate::{
+		AppointmentProcesses, OpenNominationsOf, PendingNominations,
+		MAX_OPEN_NOMINATIONS_PER_NOMINATOR,
+	};
+
+	fn name(nominee: u64) -> DispatchResult {
+		Welati::nominate_official(
+			RuntimeOrigin::signed(SEROK),
+			nominee,
+			OfficialRole::Dadger,
+			b"a name".to_vec().try_into().unwrap(),
+		)
+	}
+
+	#[test]
+	fn the_nominee_is_a_citizen() {
+		ExtBuilder::default().build().execute_with(|| {
+			pezpallet_tiki::TikiHolder::<Test>::insert(Tiki::Serok, SEROK);
+			pezpallet_tiki::CitizenNft::<Test>::remove(2u64);
+
+			assert!(!Welati::nomination_is_admissible(&SEROK, &2, &OfficialRole::Dadger));
+			// A benchmark build names accounts that hold nothing; see `nominate_official`.
+			if cfg!(not(feature = "runtime-benchmarks")) {
+				assert_noop!(name(2), Error::<Test>::NotACitizen);
+			}
+		});
+	}
+
+	#[test]
+	fn one_nominator_holds_a_limited_number_open() {
+		ExtBuilder::default().build().execute_with(|| {
+			pezpallet_tiki::TikiHolder::<Test>::insert(Tiki::Serok, SEROK);
+
+			let first = 3_000u64;
+			for i in 0..u64::from(MAX_OPEN_NOMINATIONS_PER_NOMINATOR) {
+				crate::mock::make_citizen(first + i);
+				assert!(Welati::nomination_is_admissible(
+					&SEROK,
+					&(first + i),
+					&OfficialRole::Dadger
+				));
+				assert_ok!(name(first + i));
+			}
+			let one_more = first + u64::from(MAX_OPEN_NOMINATIONS_PER_NOMINATOR);
+			crate::mock::make_citizen(one_more);
+			// Refused, and no longer free to try.
+			assert!(!Welati::nomination_is_admissible(&SEROK, &one_more, &OfficialRole::Dadger));
+			assert_noop!(name(one_more), Error::<Test>::TooManyOpenNominations);
+
+			// Closing one makes room for it.
+			assert_ok!(Welati::close_nomination(RuntimeOrigin::signed(SEROK), 0));
+			assert_ok!(name(one_more));
+		});
+	}
+
+	#[test]
+	fn an_unanswered_one_is_cleared_by_anybody_once_it_has_expired() {
+		ExtBuilder::default().build().execute_with(|| {
+			seat_the_two_bodies();
+			presidents_track_for_the_treasurer();
+			crate::mock::make_citizen(2);
+			assert_ok!(Welati::nominate_official(
+				RuntimeOrigin::signed(SEROK),
+				2,
+				OfficialRole::Xezinedar,
+				b"a name".to_vec().try_into().unwrap(),
+			));
+			let process = AppointmentProcesses::<Test>::get(0).unwrap();
+			assert_eq!(process.status, AppointmentStatus::WaitingPresidentialApproval);
+
+			assert_noop!(
+				Welati::close_nomination(RuntimeOrigin::signed(99), 0),
+				Error::<Test>::NominationStillOpen
+			);
+			System::set_block_number(process.deadline + 1);
+			assert_ok!(Welati::close_nomination(RuntimeOrigin::signed(99), 0));
+
+			assert!(AppointmentProcesses::<Test>::get(0).is_none());
+			assert!(!PendingNominations::<Test>::contains_key(OfficialRole::Xezinedar, 2));
+			assert!(!OpenNominationsOf::<Test>::contains_key(SEROK));
+		});
+	}
+
+	/// The house votes for as long as the deadline runs, so a name before it is not a
+	/// stranger's to strike. Whoever sent it, or the President, may still take it back.
+	#[test]
+	fn one_before_the_house_is_not_a_strangers_to_clear() {
+		ExtBuilder::default().build().execute_with(|| {
+			pezpallet_tiki::TikiHolder::<Test>::insert(Tiki::Serok, SEROK);
+			crate::mock::make_citizen(2);
+			assert_ok!(name(2));
+			let process = AppointmentProcesses::<Test>::get(0).unwrap();
+			assert_eq!(process.status, AppointmentStatus::WaitingParliamentaryApproval);
+
+			System::set_block_number(process.deadline + 1);
+			assert_noop!(
+				Welati::close_nomination(RuntimeOrigin::signed(99), 0),
+				Error::<Test>::NominationStillOpen
+			);
+			assert_ok!(Welati::close_nomination(RuntimeOrigin::signed(SEROK), 0));
+			assert!(AppointmentProcesses::<Test>::get(0).is_none());
+		});
+	}
+
+	/// An appointment that completes is pending no longer.
+	#[test]
+	fn a_completed_appointment_gives_the_room_back() {
+		ExtBuilder::default().build().execute_with(|| {
+			seat_the_two_bodies();
+			presidents_track_for_the_treasurer();
+			crate::mock::make_citizen(2);
+			assert_ok!(Welati::nominate_official(
+				RuntimeOrigin::signed(SEROK),
+				2,
+				OfficialRole::Xezinedar,
+				b"a name".to_vec().try_into().unwrap(),
+			));
+			assert_eq!(OpenNominationsOf::<Test>::get(SEROK), 1);
+			assert_ok!(install(0, OfficialRole::Xezinedar));
+
+			assert!(!PendingNominations::<Test>::contains_key(OfficialRole::Xezinedar, 2));
+			assert!(!OpenNominationsOf::<Test>::contains_key(SEROK));
+			// The appointment is the record that stays, and it is not a nomination to close.
+			assert_noop!(
+				Welati::close_nomination(RuntimeOrigin::signed(SEROK), 0),
+				Error::<Test>::AppointmentAlreadyProcessed
+			);
+		});
+	}
+}
+
 #[test]
 fn approve_appointment_works() {
 	ExtBuilder::default().build().execute_with(|| {
@@ -1081,12 +1219,38 @@ fn parliament_is_elected_at_the_midpoint_of_a_presidency() {
 		let parliament_ends = Welati::begin_term(&ElectionType::Parliamentary);
 		assert_eq!(parliament_ends, now + term / 2, "the first elected house sits half a term");
 
-		// Every house after it serves a full term, so the offset persists.
+		// Every house after it serves a full term, so the offset persists. Its election is
+		// counted as that first term runs out.
+		System::set_block_number(parliament_ends - 1);
 		assert_eq!(
 			Welati::begin_term(&ElectionType::Parliamentary),
 			parliament_ends + term,
 			"and the ones after it serve whole terms from that anchor"
 		);
+	});
+}
+
+/// An office that falls empty mid-term is filled for what is left of the term.
+#[test]
+fn a_by_election_serves_out_the_running_term() {
+	ExtBuilder::default().build().execute_with(|| {
+		let term = crate::mock::TermLength::get();
+		let first_ends = Welati::begin_term(&ElectionType::Presidential);
+
+		// A year in, the office is vacated and its by-election counted.
+		System::set_block_number(System::block_number() + term / 4);
+		assert_eq!(
+			Welati::begin_term(&ElectionType::Presidential),
+			first_ends,
+			"the winner of a by-election was given a whole new term on top of the old one"
+		);
+		// And again, for a second vacancy in the same term.
+		System::set_block_number(System::block_number() + term / 4);
+		assert_eq!(Welati::begin_term(&ElectionType::Presidential), first_ends);
+
+		// The election the calendar calls, counted as the term ends, starts the next one.
+		System::set_block_number(first_ends - 1);
+		assert_eq!(Welati::begin_term(&ElectionType::Presidential), first_ends + term);
 	});
 }
 
@@ -6634,6 +6798,47 @@ fn a_first_round_that_goes_to_a_runoff_returns_its_deposits() {
 		for candidate in 1..=3u64 {
 			assert_eq!(Balances::reserved_balance(candidate), 0, "candidate {candidate}");
 		}
+	});
+}
+
+/// Half the votes is not a majority. An even split goes to the runoff.
+#[test]
+fn an_even_split_elects_nobody_in_the_first_round() {
+	ExtBuilder::default().build().execute_with(|| {
+		assert_ok!(Welati::initiate_election(
+			RuntimeOrigin::root(),
+			ElectionType::Presidential,
+			None,
+			None,
+		));
+		for (candidate, endorsers) in [(1u64, 200..=299u64), (2, 300..=399)] {
+			let endorsers = endorsed_by(0, candidate, endorsers.collect());
+			assert_ok!(Welati::register_candidate(
+				RuntimeOrigin::signed(candidate),
+				0,
+				None,
+				endorsers
+			));
+		}
+		let election = Welati::active_elections(0).unwrap();
+		run_to_block(election.voting_start + 1);
+		// Thirty each of sixty.
+		for voter in 1000..1060u64 {
+			let candidate = if voter < 1030 { 1 } else { 2 };
+			assert_ok!(Welati::cast_vote(RuntimeOrigin::signed(voter), 0, vec![candidate], None));
+		}
+		run_to_block(election.end_block + 1);
+		assert_ok!(Welati::finalize_election(RuntimeOrigin::signed(99), 0));
+
+		assert!(
+			Welati::active_elections(1).is_some(),
+			"exactly half the votes won the presidency outright"
+		);
+		assert_ne!(
+			pezpallet_tiki::Pezpallet::<Test>::current_holder(&Tiki::Serok),
+			Some(1),
+			"the first name on an even count was seated"
+		);
 	});
 }
 

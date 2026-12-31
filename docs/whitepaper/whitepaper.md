@@ -418,6 +418,12 @@ the presidency as empty. So each owes one signature every hundred and eighty day
 nothing and is not a vote, and anyone may declare the office empty once it is missed. The
 by-election and the acting presidency above then follow on their own.
 
+**A by-election fills the term that is running; it does not start one.** Whoever wins an
+office that fell empty mid-term serves out what is left of it, and the election the calendar
+calls comes when it would have come. Otherwise each vacancy would add a whole term to the
+mandate, and a presidency vacated in its first year would not face the country again until
+its eighth.
+
 ### 5.4 Dîwan — the Constitutional Court
 
 Eleven seats, seventeen years — the longest term in the system, and longer than any body that
@@ -509,6 +515,13 @@ Twenty-four professional offices, from judge and prosecutor to notary, registrar
 collector, ambassador and teacher. Any minister or the President may nominate; nobody may
 nominate themselves; every nomination needs a trust score of at least 75 and lapses in seven
 days.
+
+A nominee is a citizen. A nominator may have ten names open at once, and a name that is
+refused for either reason pays the ordinary fee for the attempt: the exemption is for the
+office's work, not for trying. Whoever put a name forward may withdraw it and the President
+may turn it down; one he has not answered in seven days anybody may clear from the record. A
+name that has gone to the Parliament is not a stranger's to clear, because the house's vote
+runs as long as the deadline does.
 
 **None of the twenty-four can be seated by the President alone.** Twenty-two of them add to
 their holder's trust score — every one but the treasurer and the ambassador, which are offices

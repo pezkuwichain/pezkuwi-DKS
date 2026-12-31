@@ -209,6 +209,11 @@ pub const MAX_CLEARED_PER_CALL: u32 = 1_000;
 /// passes -- and two hundred and one members times ten is a bound the state can carry.
 pub const MAX_OPEN_PROPOSALS_PER_PROPOSER: u32 = 10;
 
+/// How many nominations one minister or the President may have open at once. An open
+/// nomination is a record nobody else can remove before its deadline, so their number is a
+/// limit on what one key can make the state carry.
+pub const MAX_OPEN_NOMINATIONS_PER_NOMINATOR: u32 = 10;
+
 const ACTIVATE_DISTRIBUTION_CALL_INDEX: u8 = 0;
 
 /// `pezpallet-pez-treasury::spend_from_government_pot`, by call index.
@@ -1174,6 +1179,13 @@ pub mod pezpallet {
 		OptionQuery,
 	>;
 
+	/// How many nominations each nominator has open, against
+	/// `MAX_OPEN_NOMINATIONS_PER_NOMINATOR`. Counted up when a name is put forward and down
+	/// when the appointment completes or the nomination is closed.
+	#[pezpallet::storage]
+	pub type OpenNominationsOf<T: Config> =
+		StorageMap<_, Blake2_128Concat, T::AccountId, u32, ValueQuery>;
+
 	/// How many proposals each member has open, against `MAX_OPEN_PROPOSALS_PER_PROPOSER`.
 	/// Counted up when a proposal opens and down when it is finalized.
 	#[pezpallet::storage]
@@ -1408,6 +1420,9 @@ pub mod pezpallet {
 			appointee: T::AccountId,
 			role: OfficialRole,
 		},
+
+		/// A nomination that seated nobody was closed and its records removed.
+		NominationClosed { process_id: u32, nominee: T::AccountId, role: OfficialRole },
 
 		/// Official nominated
 		OfficialNominated {
@@ -1821,6 +1836,11 @@ pub mod pezpallet {
 		ElectionNotFinished,
 		/// This member already has `MAX_OPEN_PROPOSALS_PER_PROPOSER` proposals open.
 		TooManyOpenProposals,
+		/// This nominator already has `MAX_OPEN_NOMINATIONS_PER_NOMINATOR` nominations open.
+		TooManyOpenNominations,
+		/// Only whoever put the name forward, or the President, closes a nomination before
+		/// its deadline.
+		NominationStillOpen,
 		/// A proposal's records can be discarded only once it has been finalized.
 		ProposalNotFinished,
 		/// A presale release still reads this proposal; it is paid or cancelled first.
@@ -4305,14 +4325,19 @@ pub mod pezpallet {
 
 		#[pezpallet::call_index(10)]
 		#[pezpallet::weight(<T as pezpallet::Config>::WeightInfo::nominate_official())]
-		#[pezpallet::feeless_if(|origin: &OriginFor<T>, _nominee: &T::AccountId, _role: &OfficialRole, _justification: &BoundedVec<u8, ConstU32<1000>>| -> bool {
+		#[pezpallet::feeless_if(|origin: &OriginFor<T>, nominee: &T::AccountId, role: &OfficialRole, _justification: &BoundedVec<u8, ConstU32<1000>>| -> bool {
             // Fee exemption must mirror the in-body authorization check exactly
             // (Serok or a Minister) -- NOT the broader is_governance_member set,
             // otherwise unauthorized governance-adjacent accounts (Parliament/Diwan
             // members) could spam this call for free and always fail authorization.
+            //
+            // And it is the office's work that is free, not the attempt: a nomination that
+            // is about to be refused for its nominee, for being a repeat or for the
+            // nominator's open count pays like any other call that fails.
             match ensure_signed(origin.clone()) {
                 Ok(who) => {
-                    Pezpallet::<T>::is_serok(&who) || Pezpallet::<T>::is_minister(&who)
+                    (Pezpallet::<T>::is_serok(&who) || Pezpallet::<T>::is_minister(&who))
+                        && Pezpallet::<T>::nomination_is_admissible(&who, nominee, role)
                 },
                 Err(_) => false,
             }
@@ -4362,11 +4387,28 @@ pub mod pezpallet {
 				Error::<T>::OfficeHeldDuringGoodBehaviour
 			);
 
+			// An office is held by a citizen. Without this a nomination could name any
+			// account at all, and each one is a record the state then carries.
+			#[cfg(not(feature = "runtime-benchmarks"))]
+			ensure!(
+				pezpallet_tiki::Pezpallet::<T>::citizen_nft(&nominee).is_some(),
+				Error::<T>::NotACitizen
+			);
+
 			// Check if this specific nominee already has a pending nomination for this role
 			ensure!(
 				!PendingNominations::<T>::contains_key(role, &nominee),
 				Error::<T>::RoleAlreadyFilled
 			);
+
+			OpenNominationsOf::<T>::try_mutate(&nominator, |n| -> DispatchResult {
+				ensure!(
+					*n < MAX_OPEN_NOMINATIONS_PER_NOMINATOR,
+					Error::<T>::TooManyOpenNominations
+				);
+				*n = n.saturating_add(1);
+				Ok(())
+			})?;
 
 			// Create new appointment process
 			let process_id = NextAppointmentId::<T>::get();
@@ -4497,19 +4539,13 @@ pub mod pezpallet {
 				return Ok(());
 			}
 
-			// Update nomination
-			nomination.approved = true;
-			nomination.approver = Some(approver.clone());
-			nomination.approved_at = Some(current_block);
-			nomination.status = NominationStatus::Approved;
-
 			// Update process status
 			process.status = AppointmentStatus::Approved;
 			process.confirmed_by = Some(ConfirmedBy::Appointer(approver.clone()));
 			process.confirmed_at = Some(current_block);
 
-			// Store updates
-			PendingNominations::<T>::insert(process.position, &process.nominee, nomination);
+			// The appointment is the record from here; the nomination is no longer pending.
+			Self::nomination_is_settled(&process);
 			AppointmentProcesses::<T>::insert(process_id, process.clone());
 			Self::count_an_appointed_rewsenbir(&process.position)?;
 
@@ -4552,16 +4588,16 @@ pub mod pezpallet {
 
 			let tiki = Self::tiki_for_role(&process.position);
 
-			let mut nomination = PendingNominations::<T>::get(process.position, &process.nominee)
-				.ok_or(Error::<T>::NominationNotFound)?;
-			nomination.approved = true;
-			nomination.approved_at = Some(pezframe_system::Pezpallet::<T>::block_number());
-			nomination.status = NominationStatus::Approved;
+			ensure!(
+				PendingNominations::<T>::contains_key(process.position, &process.nominee),
+				Error::<T>::NominationNotFound
+			);
 			process.status = AppointmentStatus::Approved;
 			process.confirmed_by = Some(ConfirmedBy::Parliament);
-			process.confirmed_at = nomination.approved_at;
+			process.confirmed_at = Some(pezframe_system::Pezpallet::<T>::block_number());
 
-			PendingNominations::<T>::insert(process.position, &process.nominee, nomination);
+			// The appointment is the record from here; the nomination is no longer pending.
+			Self::nomination_is_settled(&process);
 			AppointmentProcesses::<T>::insert(process_id, process.clone());
 			Self::count_an_appointed_rewsenbir(&process.position)?;
 			Self::seat_appointed_official(&process.nominee, tiki)?;
@@ -4572,6 +4608,44 @@ pub mod pezpallet {
 				role: process.position,
 			});
 
+			Ok(())
+		}
+
+		/// Close a nomination that seated nobody, and remove what it left behind.
+		///
+		/// A name put forward and never approved stayed in the state for good: there was a
+		/// deadline on the record and nothing that read it. Whoever put the name forward may
+		/// withdraw it, and the President may turn it down, at any time. One the President
+		/// has not answered by its deadline anybody may clear. One that has gone to the house
+		/// is not a stranger's to clear, whatever the date: the house's vote runs as long as
+		/// the deadline does, and a name could otherwise be struck while it was being voted
+		/// on. A completed appointment is not a nomination and is not closed here.
+		#[pezpallet::call_index(77)]
+		#[pezpallet::weight(<T as pezpallet::Config>::WeightInfo::approve_appointment())]
+		pub fn close_nomination(origin: OriginFor<T>, process_id: u32) -> DispatchResult {
+			let who = ensure_signed(origin)?;
+			let process = AppointmentProcesses::<T>::get(process_id)
+				.ok_or(Error::<T>::AppointmentProcessNotFound)?;
+			ensure!(
+				process.status != AppointmentStatus::Approved,
+				Error::<T>::AppointmentAlreadyProcessed
+			);
+			let now = pezframe_system::Pezpallet::<T>::block_number();
+			ensure!(
+				who == process.nominating_minister
+					|| Self::is_serok(&who)
+					|| (now > process.deadline
+						&& process.status == AppointmentStatus::WaitingPresidentialApproval),
+				Error::<T>::NominationStillOpen
+			);
+
+			Self::nomination_is_settled(&process);
+			AppointmentProcesses::<T>::remove(process_id);
+			Self::deposit_event(Event::NominationClosed {
+				process_id,
+				nominee: process.nominee,
+				role: process.position,
+			});
 			Ok(())
 		}
 
@@ -4937,9 +5011,9 @@ pub mod pezpallet {
 					let total_valid_votes = all_valid_votes.max(1);
 					let (top_winner, top_vote_count) = candidates_with_votes[0].clone();
 
-					if ((top_vote_count as u64).saturating_mul(100)) / (total_valid_votes as u64)
-						>= 50
-					{
+					// More than half, counted in votes: an even split is nobody's majority
+					// and goes to the runoff.
+					if (top_vote_count as u64).saturating_mul(2) > (total_valid_votes as u64) {
 						let winners_vec: BoundedVec<_, _> = vec![top_winner]
 							.try_into()
 							.map_err(|_| Error::<T>::CalculationOverflow)?;
@@ -5450,6 +5524,8 @@ pub mod pezpallet {
 		/// one back by however late the count was, and the whole calendar would drift a
 		/// little further every cycle until elections landed wherever the last delay left
 		/// them. Anchoring to the previous term keeps the cycle fixed.
+		///
+		/// A by-election does not start a term. It fills the one that is running.
 		pub(crate) fn begin_term(election_type: &ElectionType) -> BlockNumberFor<T> {
 			let now = pezframe_system::Pezpallet::<T>::block_number();
 			let length = Self::term_length_of(election_type);
@@ -5462,6 +5538,12 @@ pub mod pezpallet {
 			// good. Stepping whole terms keeps the calendar where it was, however late the
 			// arithmetic arrived.
 			let mut ends_at = match previous {
+				// The term still has more than an election's length to run, so this vote was
+				// not the one its calendar called: the office fell empty and was filled early.
+				// Whoever fills it serves out what is left. Adding a whole term here gave a
+				// President elected in the first year of a vacated mandate until the eighth,
+				// and four more for every vacancy after that.
+				Some(prev) if prev > now.saturating_add(Self::election_cycle_length()) => prev,
 				Some(prev) => prev.saturating_add(length),
 				// Nobody has held this office by a vote before, so this is where its calendar
 				// is set. See `first_term_length_of` for why Parliament's is not a full term.
@@ -6598,6 +6680,30 @@ impl<T: Config> Pezpallet<T> {
 	/// Check if account is a Diwan member
 	pub fn is_diwan_member(who: &T::AccountId) -> bool {
 		DiwanMembers::<T>::get().iter().any(|member| &member.account == who)
+	}
+
+	/// Whether `nominate_official` would get past the checks that cost nothing to fail:
+	/// the nominee is somebody else and a citizen, is not already put forward for this
+	/// office, and the nominator has room for another open nomination. The fee exemption
+	/// asks this, so a nomination that is about to be refused pays.
+	pub fn nomination_is_admissible(
+		nominator: &T::AccountId,
+		nominee: &T::AccountId,
+		role: &OfficialRole,
+	) -> bool {
+		nominator != nominee
+			&& pezpallet_tiki::Pezpallet::<T>::citizen_nft(nominee).is_some()
+			&& !PendingNominations::<T>::contains_key(role, nominee)
+			&& OpenNominationsOf::<T>::get(nominator) < MAX_OPEN_NOMINATIONS_PER_NOMINATOR
+	}
+
+	/// A nomination has run its course, into an appointment or into nothing: it is pending
+	/// no longer and its nominator has the room back.
+	fn nomination_is_settled(process: &AppointmentProcess<T>) {
+		PendingNominations::<T>::remove(process.position, &process.nominee);
+		OpenNominationsOf::<T>::mutate_exists(&process.nominating_minister, |n| {
+			*n = n.unwrap_or(0).checked_sub(1).filter(|left| *left > 0);
+		});
 	}
 
 	/// Check if account is a Minister.
