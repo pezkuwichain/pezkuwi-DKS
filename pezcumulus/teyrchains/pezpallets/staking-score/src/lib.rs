@@ -133,8 +133,11 @@ pub mod pezpallet {
 	pub const PRUNE_RELAY_ROOTS_PER_BLOCK: u32 = 4;
 
 	/// The size of a stake proof, in whole KiB, which is what its weight is measured by.
+	///
+	/// As it is encoded in the call, each node with its length prefix: a node of no bytes
+	/// still takes a byte to send and an entry to sort, so it is not counted as nothing.
 	pub fn proof_kib(relay_proof: &[Vec<u8>], hub_proof: &[Vec<u8>]) -> u32 {
-		let bytes: usize = relay_proof.iter().chain(hub_proof).map(|n| n.len()).sum();
+		let bytes: usize = relay_proof.iter().chain(hub_proof).map(|n| n.encoded_size()).sum();
 		bytes.div_ceil(1024).try_into().unwrap_or(u32::MAX)
 	}
 

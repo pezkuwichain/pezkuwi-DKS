@@ -54,16 +54,18 @@ fn map_key<H: StorageHasher<Output = Vec<u8>>>(pallet: &[u8], item: &[u8], key: 
 struct Reader {
 	db: MemoryDB<BlakeTwo256>,
 	root: H256,
-	/// The size of the distinct nodes the proof brought, in bytes.
+	/// The size of the proof as it was sent, in bytes: every node given, with its length
+	/// prefix. A node given twice is counted twice, and an empty one is not counted as
+	/// nothing.
 	supplied: usize,
-	/// The nodes a read went through, and the size of each.
+	/// The nodes a read went through, and the size of each as it is sent.
 	touched: RefCell<BTreeMap<H256, usize>>,
 }
 
 impl Reader {
 	fn new(root: H256, nodes: &[Vec<u8>]) -> Self {
+		let supplied = nodes.iter().map(|node| node.encoded_size()).sum();
 		let proof = StorageProof::new(nodes.iter().cloned());
-		let supplied = proof.iter_nodes().map(|node| node.len()).sum();
 		Self {
 			db: proof.into_memory_db::<BlakeTwo256>(),
 			root,
@@ -86,7 +88,7 @@ impl Reader {
 		.map_err(|_| ProofError::Incomplete)?;
 		self.touched
 			.borrow_mut()
-			.extend(recorder.drain().into_iter().map(|r| (r.hash, r.data.len())));
+			.extend(recorder.drain().into_iter().map(|r| (r.hash, r.data.encoded_size())));
 		match raw {
 			None => Ok(None),
 			Some(raw) => V::decode(&mut &raw[..]).map(Some).map_err(|_| ProofError::Undecodable),
@@ -315,14 +317,14 @@ mod tests {
 
 	/// What a proof carries beyond the nodes that are read is measured in bytes: that is what
 	/// `prove_stake` charges padding by. The proofs the live chains produced carry next to
-	/// nothing extra -- the pool member's has one branch node the reader does not need.
+	/// nothing extra -- the pool member's has one branch node the reader does not need, seventy-one bytes as sent.
 	#[test]
 	fn bytes_nothing_reads_are_counted() {
 		let relay = hub_state_root_and_unused(H256(fx::RELAY_ROOT), &nodes(fx::RELAY_PROOF), 1000)
 			.expect("verifies");
 		assert_eq!(relay, (H256(fx::HUB_ROOT), 0));
 		for (proof, who, spare) in
-			[(fx::STAKER_PROOF, fx::STAKER, 0), (fx::MEMBER_PROOF, fx::MEMBER, 69)]
+			[(fx::STAKER_PROOF, fx::STAKER, 0), (fx::MEMBER_PROOF, fx::MEMBER, 71)]
 		{
 			let (tight, unused) =
 				hub_stake_and_unused(H256(fx::HUB_ROOT), &nodes(proof), &who, POOLS)
@@ -336,7 +338,7 @@ mod tests {
 			let (same, unused) =
 				hub_stake_and_unused(H256(fx::HUB_ROOT), &padded, &who, POOLS).expect("verifies");
 			assert_eq!(same, tight, "padding changes nothing that is proven");
-			assert_eq!(unused, spare + 1024);
+			assert_eq!(unused, spare + 2 * 514);
 		}
 		let mut padded = nodes(fx::RELAY_PROOF);
 		padded.push(vec![0xAB; 512]);
@@ -344,8 +346,28 @@ mod tests {
 			hub_state_root_and_unused(H256(fx::RELAY_ROOT), &padded, 1000)
 				.expect("verifies")
 				.1,
-			512
+			514
 		);
+	}
+
+	/// Padding that is not new bytes is padding all the same: a genuine node sent again, and
+	/// nodes of no length, are each counted as they are sent.
+	#[test]
+	fn a_repeated_node_and_an_empty_one_are_counted() {
+		let tight = nodes(fx::STAKER_PROOF);
+		let mut repeated = tight.clone();
+		repeated.extend(tight.iter().cloned());
+		let (_, unused) = hub_stake_and_unused(H256(fx::HUB_ROOT), &repeated, &fx::STAKER, POOLS)
+			.expect("verifies");
+		assert_eq!(unused as usize, tight.iter().map(|n| n.encoded_size()).sum::<usize>());
+
+		let mut hollow = tight.clone();
+		hollow.extend((0..3000).map(|_| Vec::new()));
+		let (_, unused) = hub_stake_and_unused(H256(fx::HUB_ROOT), &hollow, &fx::STAKER, POOLS)
+			.expect("verifies");
+		assert_eq!(unused, 3000);
+		assert!(unused > crate::FREE_PROOF_SLACK_BYTES);
+		assert!(crate::proof_kib(&[], &hollow) > crate::proof_kib(&[], &tight));
 	}
 
 	#[test]
