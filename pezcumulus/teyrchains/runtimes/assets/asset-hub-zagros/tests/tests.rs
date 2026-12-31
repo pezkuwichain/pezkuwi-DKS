@@ -2305,14 +2305,19 @@ fn the_emission_call_encodes_the_way_welati_builds_it() {
 /// that rejects everything would also pass the first half.
 #[test]
 fn pez_cannot_be_minted_or_destroyed_over_xcm() {
-	use asset_hub_zagros_runtime::{xcm_config::NoTouchingPez, PezAssetId, RuntimeCall};
+	use asset_hub_zagros_runtime::{
+		xcm_config::NoTouchingPez, PezAssetId, RuntimeCall, WrappedAssetId,
+	};
 	use pezframe_support::traits::Contains;
 
 	let who = || -> pezsp_runtime::MultiAddress<pezsp_runtime::AccountId32, ()> {
 		pezsp_runtime::MultiAddress::Id(pezsp_runtime::AccountId32::new([0u8; 32]))
 	};
 	let pez = PezAssetId::get();
-	let other = pez + 1;
+	// Wrapped HEZ is one HEZ held by the wrapper; an issuer named over XCM would mint it bare.
+	let whez = WrappedAssetId::get();
+	let other = 1000;
+	assert!(other != pez && other != whez);
 
 	let calls = |id: u32| -> Vec<(&'static str, RuntimeCall)> {
 		vec![
@@ -2346,6 +2351,9 @@ fn pez_cannot_be_minted_or_destroyed_over_xcm() {
 
 	for (name, call) in calls(pez) {
 		assert!(!NoTouchingPez::contains(&call), "XCM can still reach `{name}` on PEZ");
+	}
+	for (name, call) in calls(whez) {
+		assert!(!NoTouchingPez::contains(&call), "XCM can still reach `{name}` on wHEZ");
 	}
 	for (name, call) in calls(other) {
 		assert!(
