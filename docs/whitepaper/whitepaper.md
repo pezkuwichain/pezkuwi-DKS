@@ -873,7 +873,7 @@ being easier to disrupt.
 
 TNPoS itself touches no funds. Its sanction is exclusion: unavailability bans a validator for
 twenty-four eras, equivocation for three hundred and sixty. Withholding a committed seed reveal
-counts as unavailability, so the last revealer cannot steer the draw for free. A ban may only ever be extended,
+counts as unavailability, so the last revealer cannot steer the draw for free. A draw forced before the reveal window has closed ends a round nobody could finish, and those who had committed to it are not counted as withholding. A ban may only ever be extended,
 never shortened, and removal from the committee is immediate.
 
 Economic slashing is the Asset Hub's business, and **nothing is burned**. Slashed HEZ is
