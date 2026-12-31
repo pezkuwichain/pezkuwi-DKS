@@ -6682,16 +6682,24 @@ impl<T: Config> Pezpallet<T> {
 		DiwanMembers::<T>::get().iter().any(|member| &member.account == who)
 	}
 
-	/// Whether `nominate_official` would get past the checks that cost nothing to fail:
-	/// the nominee is somebody else and a citizen, is not already put forward for this
-	/// office, and the nominator has room for another open nomination. The fee exemption
-	/// asks this, so a nomination that is about to be refused pays.
+	/// Whether `nominate_official` will take this name from this nominator: the nominee is
+	/// somebody else and a citizen, the office is one that is filled by nomination and by
+	/// this nominator, the name is not already put forward for it, and the nominator has
+	/// room for another open nomination. The fee exemption asks this, so a nomination that
+	/// is about to be refused pays.
 	pub fn nomination_is_admissible(
 		nominator: &T::AccountId,
 		nominee: &T::AccountId,
 		role: &OfficialRole,
 	) -> bool {
+		// Every refusal the call can make for the name it was given is listed here. One
+		// left out is a call that fails for free, as often as its sender likes.
+		let title_is_open = *role != OfficialRole::Rewsenbîr
+			|| (pezpallet_tiki::Pezpallet::<T>::has_tiki(nominator, &Tiki::WezireBelaw)
+				&& AppointedRewsenbirCount::<T>::get() < T::MaxAppointedRewsenbir::get());
 		nominator != nominee
+			&& title_is_open
+			&& !Self::held_during_good_behaviour(&Self::tiki_for_role(role))
 			&& pezpallet_tiki::Pezpallet::<T>::citizen_nft(nominee).is_some()
 			&& !PendingNominations::<T>::contains_key(role, nominee)
 			&& OpenNominationsOf::<T>::get(nominator) < MAX_OPEN_NOMINATIONS_PER_NOMINATOR

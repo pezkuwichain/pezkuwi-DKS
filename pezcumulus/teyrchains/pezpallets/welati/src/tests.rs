@@ -630,6 +630,15 @@ fn only_the_education_minister_nominates_a_rewsenbir() {
 			nominate_rewsenbir(finance, nominee),
 			Error::<Test>::OnlyTheEducationMinisterNominatesRewsenbir
 		);
+		// A nomination that will be refused is not free to send.
+		for refused in [SEROK, finance] {
+			assert!(!Welati::nomination_is_admissible(
+				&refused,
+				&nominee,
+				&OfficialRole::Rewsenbîr
+			));
+		}
+		assert!(Welati::nomination_is_admissible(&education, &nominee, &OfficialRole::Rewsenbîr));
 
 		assert_ok!(nominate_rewsenbir(education, nominee));
 		assert_ok!(Welati::approve_appointment(RuntimeOrigin::signed(SEROK), 0));
@@ -1729,6 +1738,8 @@ fn a_bench_takes_more_than_one_judge_and_a_single_seat_takes_one() {
 			),
 			Error::<Test>::OfficeHeldDuringGoodBehaviour
 		);
+		// And the refusal is not free to send.
+		assert!(!Welati::nomination_is_admissible(&SEROK, &7, &OfficialRole::Xezinedar));
 		assert_eq!(pezpallet_tiki::TikiHolder::<Test>::get(Tiki::Xezinedar), Some(6));
 		// A judge added beside another replaces nobody, so nobody retires.
 		assert!(!pezpallet_tiki::UserTikis::<Test>::get(2).contains(&Tiki::Xanenişîn));
