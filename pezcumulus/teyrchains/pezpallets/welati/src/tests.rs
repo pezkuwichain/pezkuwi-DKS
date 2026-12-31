@@ -4382,6 +4382,51 @@ fn an_appointed_judge_does_not_stand_for_an_elected_seat() {
 	});
 }
 
+#[test]
+fn a_candidate_appointed_before_the_count_is_passed_over() {
+	// Registration cannot see an appointment that comes after it.
+	ExtBuilder::default().build().execute_with(|| {
+		seat_president(1);
+		assert_ok!(Welati::seat_founding_parliament(RuntimeOrigin::signed(1), vec![2, 3]));
+		run_to_block(System::block_number() + 2);
+		assert_ok!(Welati::initiate_election(
+			RuntimeOrigin::root(),
+			ElectionType::ConstitutionalCourt,
+			None,
+			None,
+		));
+		for who in [4u64, 6] {
+			assert_ok!(Welati::register_candidate(
+				RuntimeOrigin::signed(who),
+				0,
+				None,
+				endorsed_by(0, who, vec![])
+			));
+		}
+		crate::DiwanMembers::<Test>::mutate(|bench| {
+			let _ = bench.try_push(crate::types::DiwanMember {
+				account: 4,
+				appointed_at: 1,
+				term_ends_at: 1_000_000,
+				appointed_by: crate::types::AppointmentAuthority::President(1),
+			});
+		});
+
+		let election = Welati::active_elections(0).unwrap();
+		run_to_block(election.voting_start);
+		for voter in [2u64, 3] {
+			assert_ok!(Welati::cast_vote(RuntimeOrigin::signed(voter), 0, vec![4], None));
+		}
+		run_to_block(election.end_block + 1);
+		assert_ok!(Welati::finalize_election(RuntimeOrigin::signed(99), 0));
+
+		let bench = Welati::diwan_members();
+		assert_eq!(bench.iter().filter(|m| m.account == 4).count(), 1, "4 sits twice");
+		assert!(bench.iter().any(|m| m.account == 4
+			&& matches!(m.appointed_by, crate::types::AppointmentAuthority::President(_))));
+	});
+}
+
 #[cfg(feature = "try-runtime")]
 #[test]
 #[should_panic(expected = "the President has taken more of the court than they appoint")]

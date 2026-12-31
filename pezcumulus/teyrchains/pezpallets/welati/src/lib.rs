@@ -4054,13 +4054,7 @@ pub mod pezpallet {
 			// the elected half next turned over both entries would go, the appointed seat
 			// with them. A judge the house elected may stand again; that is re-election.
 			if election.election_type == ElectionType::ConstitutionalCourt {
-				ensure!(
-					!DiwanMembers::<T>::get().iter().any(|member| {
-						member.account == candidate
-							&& !matches!(member.appointed_by, AppointmentAuthority::Parliament)
-					}),
-					Error::<T>::AlreadyOnTheBench
-				);
+				ensure!(!Self::holds_an_appointed_seat(&candidate), Error::<T>::AlreadyOnTheBench);
 			}
 
 			// Terms served in a row, if the country has set a limit. An office that can be
@@ -5078,8 +5072,13 @@ pub mod pezpallet {
 					Ok(ElectionOutcome::Winners(winners))
 				},
 				ElectionType::ConstitutionalCourt => {
+					// A candidate the President appointed after they registered is passed
+					// over, and the seat goes to the next in the count. The check at
+					// registration cannot see an appointment that comes later, and this is
+					// where the seats are written.
 					let winners: BoundedVec<_, _> = candidates_with_votes
 						.into_iter()
+						.filter(|(account, _)| !Self::holds_an_appointed_seat(account))
 						.take(T::DiwanElectedSeats::get() as usize)
 						.map(|(account, _)| account)
 						.collect::<Vec<_>>()
@@ -6692,6 +6691,14 @@ impl<T: Config> Pezpallet<T> {
 	pub fn is_parliament_member(who: &T::AccountId) -> bool {
 		ParliamentMembers::<T>::get().iter().any(|member| &member.account == who)
 			&& pezpallet_tiki::Pezpallet::<T>::has_tiki(who, &Tiki::Parlementer)
+	}
+
+	/// Does this account sit on the court in one of the President's seats?
+	pub fn holds_an_appointed_seat(who: &T::AccountId) -> bool {
+		DiwanMembers::<T>::get().iter().any(|member| {
+			&member.account == who
+				&& !matches!(member.appointed_by, AppointmentAuthority::Parliament)
+		})
 	}
 
 	/// Check if account is a Diwan member
