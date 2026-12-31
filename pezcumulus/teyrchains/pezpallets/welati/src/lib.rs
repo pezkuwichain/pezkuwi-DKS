@@ -1670,6 +1670,8 @@ pub mod pezpallet {
 		VotingPeriodNotStarted,
 		VotingPeriodExpired,
 		AlreadyCandidate,
+		/// A judge the President appointed cannot stand for a seat the house elects.
+		AlreadyOnTheBench,
 		AlreadyVoted,
 		InvalidDistrict,
 		InsufficientEndorsements,
@@ -4044,6 +4046,21 @@ pub mod pezpallet {
 						Error::<T>::MissingRequiredTiki
 					);
 				}
+			}
+
+			// A judge the President appointed does not stand for one of the house's seats.
+			// Winning would put the same account on the bench twice: the collective counts
+			// people and would have ten while the roll counts eleven seats filled, and when
+			// the elected half next turned over both entries would go, the appointed seat
+			// with them. A judge the house elected may stand again; that is re-election.
+			if election.election_type == ElectionType::ConstitutionalCourt {
+				ensure!(
+					!DiwanMembers::<T>::get().iter().any(|member| {
+						member.account == candidate
+							&& !matches!(member.appointed_by, AppointmentAuthority::Parliament)
+					}),
+					Error::<T>::AlreadyOnTheBench
+				);
 			}
 
 			// Terms served in a row, if the country has set a limit. An office that can be

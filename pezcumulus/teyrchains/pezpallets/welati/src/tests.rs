@@ -4331,6 +4331,57 @@ fn only_the_house_votes_for_the_courts_elected_seats() {
 	});
 }
 
+#[test]
+fn an_appointed_judge_does_not_stand_for_an_elected_seat() {
+	// One account on the bench twice is ten people in eleven seats.
+	ExtBuilder::default().build().execute_with(|| {
+		seat_president(1);
+		assert_ok!(Welati::seat_founding_parliament(RuntimeOrigin::signed(1), vec![2, 3]));
+		run_to_block(System::block_number() + 2);
+		let seat = |who: u64, by: crate::types::AppointmentAuthority<Test>| {
+			crate::DiwanMembers::<Test>::mutate(|bench| {
+				let _ = bench.try_push(crate::types::DiwanMember {
+					account: who,
+					appointed_at: 1,
+					term_ends_at: 1_000_000,
+					appointed_by: by,
+				});
+			});
+		};
+		seat(4, crate::types::AppointmentAuthority::President(1));
+		seat(5, crate::types::AppointmentAuthority::Parliament);
+
+		assert_ok!(Welati::initiate_election(
+			RuntimeOrigin::root(),
+			ElectionType::ConstitutionalCourt,
+			None,
+			None,
+		));
+		assert_noop!(
+			Welati::register_candidate(
+				RuntimeOrigin::signed(4),
+				0,
+				None,
+				endorsed_by(0, 4, vec![])
+			),
+			Error::<Test>::AlreadyOnTheBench
+		);
+		// A judge the house elected stands again, and so does anybody not on the bench.
+		assert_ok!(Welati::register_candidate(
+			RuntimeOrigin::signed(5),
+			0,
+			None,
+			endorsed_by(0, 5, vec![])
+		));
+		assert_ok!(Welati::register_candidate(
+			RuntimeOrigin::signed(6),
+			0,
+			None,
+			endorsed_by(0, 6, vec![])
+		));
+	});
+}
+
 #[cfg(feature = "try-runtime")]
 #[test]
 #[should_panic(expected = "the President has taken more of the court than they appoint")]
