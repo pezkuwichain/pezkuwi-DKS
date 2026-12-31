@@ -120,6 +120,12 @@ pub mod pezpallet {
 	/// a pool and its account. Measured at about 6 KiB on Zagros; a large state deepens the
 	/// tries, not by an order of magnitude.
 	pub const MAX_PROOF_KIB: u32 = 64;
+	/// The most nodes a stake's two proofs may have between them. The proofs live chains
+	/// return have about twenty-five each. Every node is hashed and stored before a read is
+	/// made, whatever its size, so their number is bounded as well as their bytes: the weight
+	/// is charged by size, and a proof of many tiny nodes would be work that size does not
+	/// show.
+	pub const MAX_PROOF_NODES: usize = 256;
 	/// How many bytes a proof may carry beyond the nodes that are read and still be refunded.
 	/// Whoever builds a proof asks for the keys they expect to be read, and the reader stops
 	/// early where a record is absent: the proof a live node returned for a pool member
@@ -1050,7 +1056,8 @@ pub mod pezpallet {
 		) -> DispatchResultWithPostInfo {
 			let teller = ensure_signed(origin)?;
 			ensure!(
-				proof_kib(&relay_proof, &hub_proof) <= MAX_PROOF_KIB,
+				proof_kib(&relay_proof, &hub_proof) <= MAX_PROOF_KIB
+					&& relay_proof.len().saturating_add(hub_proof.len()) <= MAX_PROOF_NODES,
 				Error::<T>::ProofTooLarge
 			);
 			ensure!(TrackingOptIn::<T>::contains_key(&who), Error::<T>::NotTracking);

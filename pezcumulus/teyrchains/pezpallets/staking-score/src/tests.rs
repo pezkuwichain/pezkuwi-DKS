@@ -2522,4 +2522,24 @@ mod proven {
 			);
 		});
 	}
+
+	/// The weight is charged by the proof's size, and every node is hashed and stored before
+	/// anything is read. Many nodes of almost no size are refused by their number.
+	#[test]
+	fn more_nodes_than_a_stake_needs_are_refused() {
+		ExtBuilder::default().build_and_execute(|| {
+			let most = vec![vec![0u8; 1]; crate::MAX_PROOF_NODES];
+			assert!(crate::proof_kib(&most, &[]) <= crate::MAX_PROOF_KIB);
+			let mut many = most.clone();
+			many.push(vec![0u8; 1]);
+			for (relay, hub) in
+				[(many.clone(), vec![]), (vec![], many.clone()), (most, vec![vec![]])]
+			{
+				assert_noop!(
+					StakingScore::prove_stake(RuntimeOrigin::signed(30), USER_STASH, 1, relay, hub),
+					Error::<Test>::ProofTooLarge
+				);
+			}
+		});
+	}
 }
