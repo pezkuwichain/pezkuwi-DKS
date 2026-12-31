@@ -58,7 +58,7 @@ use pezsp_runtime::{
 	generic, impl_opaque_keys,
 	traits::{AccountIdConversion, BlakeTwo256, Block as BlockT, Verify},
 	transaction_validity::{TransactionSource, TransactionValidity},
-	ApplyExtrinsicResult, FixedU128, Permill, Perquintill,
+	ApplyExtrinsicResult, FixedU128, Permill,
 };
 use testnet_teyrchains_constants::pezkuwichain::{
 	locations::PeopleLocation, snowbridge::EthereumNetwork,
@@ -1276,52 +1276,6 @@ impl pezpallet_asset_rewards::Config for Runtime {
 }
 
 // -----------------------------------------------------------------------------
-// NIS Pezpallet
-// -----------------------------------------------------------------------------
-parameter_types! {
-	pub const QueueCount: u32 = 10;
-	pub const MaxQueueLen: u32 = 100;
-	pub const FifoQueueLen: u32 = 50;
-	pub const NisBasePeriod: BlockNumber = 30 * DAYS;
-	pub const MinBid: Balance = 10 * UNITS;
-	pub const MinReceipt: Perquintill = Perquintill::from_percent(1);
-	pub const IntakePeriod: BlockNumber = 10;
-	pub MaxIntakeWeight: Weight = RuntimeBlockWeights::get().max_block / 10;
-	pub const ThawThrottle: (Perquintill, BlockNumber) = (Perquintill::from_percent(25), 5);
-	pub Target: Perquintill = Perquintill::zero();
-	pub const NisPalletId: PalletId = PalletId(*b"py/nis  ");
-}
-
-use pezframe_support::traits::fungible::ItemOf;
-use pezpallet_nis::WithMaximumOf;
-
-impl pezpallet_nis::Config for Runtime {
-	type WeightInfo = weights::pezpallet_nis::WeightInfo<Runtime>;
-	type RuntimeEvent = RuntimeEvent;
-	type Currency = Balances;
-	type CurrencyBalance = Balance;
-	type FundOrigin = pezframe_system::EnsureSigned<AccountId>;
-	type Counterpart = ItemOf<Assets, PezAssetId, AccountId>;
-	type CounterpartAmount = WithMaximumOf<ConstU128<{ u128::MAX }>>;
-	type Deficit = ();
-	type IgnoredIssuance = ();
-	type Target = Target;
-	type PalletId = NisPalletId;
-	type QueueCount = QueueCount;
-	type MaxQueueLen = MaxQueueLen;
-	type FifoQueueLen = FifoQueueLen;
-	type BasePeriod = NisBasePeriod;
-	type MinBid = MinBid;
-	type MinReceipt = MinReceipt;
-	type IntakePeriod = IntakePeriod;
-	type MaxIntakeWeight = MaxIntakeWeight;
-	type ThawThrottle = ThawThrottle;
-	type RuntimeHoldReason = RuntimeHoldReason;
-	#[cfg(feature = "runtime-benchmarks")]
-	type BenchmarkSetup = ();
-}
-
-// -----------------------------------------------------------------------------
 // Treasury Pezpallet
 // -----------------------------------------------------------------------------
 parameter_types! {
@@ -1999,7 +1953,6 @@ construct_runtime!(
 
 		AssetRewards: pezpallet_asset_rewards = 60,
 
-		Nis: pezpallet_nis = 61,
 		AssetRate: pezpallet_asset_rate = 62,
 		Bounties: pezpallet_bounties = 63,
 		AssetsPrecompilesPermit: pezpallet_assets_precompiles::permit::pezpallet = 67,
@@ -2199,7 +2152,6 @@ mod benches {
 		[pezpallet_asset_rate, AssetRate]
 		[pezpallet_bounties, Bounties]
 		[pezpallet_child_bounties, ChildBounties]
-		[pezpallet_nis, Nis]
 		[pezpallet_scheduler, Scheduler]
 		[pezpallet_preimage, Preimage]
 		[pezpallet_conviction_voting, ConvictionVoting]

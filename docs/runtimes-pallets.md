@@ -20,7 +20,7 @@ Pallets present on one twin only. Each must be recorded with its reason in
 
 ## asset-hub-pezkuwichain
 
-`pezcumulus/teyrchains/runtimes/assets/asset-hub-pezkuwichain/src/lib.rs` · spec `asset-hub-pezkuwichain` 1_020_015 · 61 pallets
+`pezcumulus/teyrchains/runtimes/assets/asset-hub-pezkuwichain/src/lib.rs` · spec `asset-hub-pezkuwichain` 1_020_015 · 60 pallets
 
 | index | pallet | crate |
 |---:|---|---|
@@ -57,7 +57,6 @@ Pallets present on one twin only. Each must be recorded with its reason in
 | 58 | ForeignAssetsFreezer | `pezpallet_assets_freezer::<Instance2>` |
 | 59 | PoolAssetsFreezer | `pezpallet_assets_freezer::<Instance3>` |
 | 60 | AssetRewards | `pezpallet_asset_rewards` |
-| 61 | Nis | `pezpallet_nis` |
 | 62 | AssetRate | `pezpallet_asset_rate` |
 | 63 | Bounties | `pezpallet_bounties` |
 | 64 | ChildBounties | `pezpallet_child_bounties` |
@@ -88,7 +87,7 @@ Pallets present on one twin only. Each must be recorded with its reason in
 
 ## asset-hub-zagros
 
-`pezcumulus/teyrchains/runtimes/assets/asset-hub-zagros/src/lib.rs` · spec `asset-hub-zagros` 1_020_024 · 62 pallets
+`pezcumulus/teyrchains/runtimes/assets/asset-hub-zagros/src/lib.rs` · spec `asset-hub-zagros` 1_020_024 · 61 pallets
 
 | index | pallet | crate |
 |---:|---|---|
@@ -126,7 +125,6 @@ Pallets present on one twin only. Each must be recorded with its reason in
 | 58 | ForeignAssetsFreezer | `pezpallet_assets_freezer::<Instance2>` |
 | 59 | PoolAssetsFreezer | `pezpallet_assets_freezer::<Instance3>` |
 | 60 | AssetRewards | `pezpallet_asset_rewards` |
-| 61 | Nis | `pezpallet_nis` |
 | 62 | AssetRate | `pezpallet_asset_rate` |
 | 63 | Bounties | `pezpallet_bounties` |
 | 64 | ChildBounties | `pezpallet_child_bounties` |

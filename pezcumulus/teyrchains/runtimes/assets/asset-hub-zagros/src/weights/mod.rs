@@ -47,7 +47,6 @@ pub mod pezpallet_migrations;
 pub mod pezpallet_multisig;
 pub mod pezpallet_nft_fractionalization;
 pub mod pezpallet_nfts;
-pub mod pezpallet_nis;
 pub mod pezpallet_nomination_pools;
 pub mod pezpallet_parameters;
 pub mod pezpallet_pez_treasury;
