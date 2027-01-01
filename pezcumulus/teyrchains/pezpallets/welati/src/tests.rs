@@ -4348,6 +4348,7 @@ fn an_appointed_judge_does_not_stand_for_an_elected_seat() {
 				});
 			});
 		};
+		make_qualified(4, pezpallet_tiki::Tiki::Dadger);
 		seat(4, crate::types::AppointmentAuthority::President(1));
 		seat(5, crate::types::AppointmentAuthority::Parliament);
 
@@ -4403,6 +4404,7 @@ fn a_candidate_appointed_before_the_count_is_passed_over() {
 				endorsed_by(0, who, vec![])
 			));
 		}
+		make_qualified(4, pezpallet_tiki::Tiki::Dadger);
 		crate::DiwanMembers::<Test>::mutate(|bench| {
 			let _ = bench.try_push(crate::types::DiwanMember {
 				account: 4,
