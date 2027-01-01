@@ -1186,7 +1186,10 @@ impl InstanceFilter<RuntimeCall> for ProxyType {
 			(x, y) if x == y => true,
 			(ProxyType::Any, _) => true,
 			(_, ProxyType::Any) => false,
-			(ProxyType::NonTransfer, _) => true,
+			// A delegate may hand on only what it holds itself. `Auction` reaches the whole
+			// registrar and `OnDemandOrdering` spends the principal's balance on core orders;
+			// neither is inside `NonTransfer`.
+			(ProxyType::NonTransfer, ProxyType::Governance | ProxyType::CancelProxy) => true,
 			_ => false,
 		}
 	}
@@ -2819,6 +2822,42 @@ mod register_report {
 			(83u8, 10u8, scored, failed).encode(),
 			"the relay's address for the performance call moved"
 		);
+	}
+}
+
+/// A delegate that adds a proxy for its principal may add only a type whose calls it could
+/// have made itself, which is what `is_superset` answers. A `NonTransfer` delegate that
+/// could name itself an `OnDemandOrdering` proxy would spend the principal's balance on
+/// core orders, the one thing the type is there to refuse.
+#[cfg(test)]
+mod a_delegate_hands_on_only_what_it_holds {
+	use super::*;
+	use pezframe_support::traits::InstanceFilter;
+
+	#[test]
+	fn non_transfer_covers_only_the_types_inside_it() {
+		assert!(ProxyType::NonTransfer.is_superset(&ProxyType::Governance));
+		assert!(ProxyType::NonTransfer.is_superset(&ProxyType::CancelProxy));
+		assert!(!ProxyType::NonTransfer.is_superset(&ProxyType::Auction));
+		assert!(!ProxyType::NonTransfer.is_superset(&ProxyType::OnDemandOrdering));
+		assert!(!ProxyType::NonTransfer.is_superset(&ProxyType::Any));
+
+		// The calls that keep the two out: each is open to the narrower type and closed to
+		// `NonTransfer`.
+		let order = RuntimeCall::OnDemandAssignmentProvider(
+			teyrchains_on_demand::Call::place_order_allow_death {
+				max_amount: 1,
+				para_id: 2000.into(),
+			},
+		);
+		assert!(ProxyType::OnDemandOrdering.filter(&order));
+		assert!(!ProxyType::NonTransfer.filter(&order));
+		let swap = RuntimeCall::Registrar(paras_registrar::Call::swap {
+			id: 2000.into(),
+			other: 2001.into(),
+		});
+		assert!(ProxyType::Auction.filter(&swap));
+		assert!(!ProxyType::NonTransfer.filter(&swap));
 	}
 }
 

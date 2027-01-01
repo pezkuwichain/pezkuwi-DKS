@@ -60,7 +60,7 @@ impl<T: Config> Pezpallet<T> {
 	}
 
 	/// The era a contribution made now is building a seed for, and where its round stands.
-	fn round(now: BlockNumberFor<T>) -> (u32, Phase) {
+	pub(crate) fn round(now: BlockNumberFor<T>) -> (u32, Phase) {
 		let start = EraStart::<T>::get();
 		let (commit_end, reveal_end) = Self::phase_ends();
 		let phase = if now < start.saturating_add(commit_end) {
@@ -158,6 +158,21 @@ impl<T: Config> Pezpallet<T> {
 		by(remaining.ref_time(), each.ref_time())
 			.min(by(remaining.proof_size(), each.proof_size()))
 			.min(u64::from(Self::MAX_CLEARED_PER_PASS)) as u32
+	}
+
+	/// Drop what was committed to the round open now, if that round is being cut short.
+	///
+	/// A draw forced before the reveal window has closed ends a round its members could
+	/// not have finished: some had no chance to reveal yet, and the rest still had time.
+	/// Their commitments would be found afterwards under an era already drawn and read as
+	/// withheld, and every one of them banned for something the manager did. They are
+	/// dropped here instead. Once the window has closed a commitment still standing was
+	/// withheld, and it is left for `clear_spent_rounds` to find.
+	pub(crate) fn forgive_a_round_cut_short() {
+		let (era, phase) = Self::round(pezframe_system::Pezpallet::<T>::block_number());
+		if phase != Phase::Quiet {
+			let _ = SeedCommitments::<T>::clear_prefix(era, u32::MAX, None);
+		}
 	}
 
 	/// Clear what was committed to rounds already spent, within `limit`, and ban whoever

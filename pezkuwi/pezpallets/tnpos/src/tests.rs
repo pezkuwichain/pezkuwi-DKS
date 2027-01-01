@@ -1732,6 +1732,15 @@ mod withheld_seeds {
 	use super::*;
 	use pezframe_support::{traits::Hooks, weights::Weight};
 
+	/// Move to the block the open round's reveal window closes at. A commitment still
+	/// standing from here on is one its member chose not to reveal.
+	fn the_reveal_window_closes() {
+		let (_, reveal_end) = Tnpos::phase_ends();
+		System::set_block_number(EraStart::<Test>::get() + reveal_end);
+		// And the relay value that block's inherent would have noted, so a draw can follow.
+		Tnpos::note_relay_entropy([0x5e; 32]);
+	}
+
 	#[test]
 	fn a_seed_committed_and_never_revealed_costs_its_member_24_eras() {
 		// The last to reveal sees what the seed will be and can decline to reveal, steering
@@ -1743,6 +1752,7 @@ mod withheld_seeds {
 			let withheld = PoolMembers::<Test>::iter().nth(1).map(|(w, _)| w).unwrap();
 			let next_round = PoolMembers::<Test>::iter().nth(2).map(|(w, _)| w).unwrap();
 			SeedCommitments::<Test>::insert(1, withheld, [7u8; 32]);
+			the_reveal_window_closes();
 			assert_ok!(Tnpos::force_new_era(RuntimeOrigin::root()));
 			// Committed to the round now open, which can still be revealed.
 			SeedCommitments::<Test>::insert(2, next_round, [8u8; 32]);
@@ -1775,10 +1785,39 @@ mod withheld_seeds {
 			);
 			// ...and a member who left while it was still open is punished all the same.
 			assert_ok!(Tnpos::do_leave(withheld));
+			the_reveal_window_closes();
 			assert_ok!(Tnpos::force_new_era(RuntimeOrigin::root()));
 
 			Tnpos::on_idle(System::block_number(), Weight::MAX);
 			assert_eq!(Banned::<Test>::get(withheld), Some(1 + crate::slash::BAN_UNAVAILABLE));
+		});
+	}
+
+	/// A draw the manager forces before the reveal window has closed ends a round nobody
+	/// could have finished. Those who committed to it withheld nothing: they are not
+	/// banned, and they keep their place in the pool.
+	#[test]
+	fn a_round_cut_short_by_a_forced_draw_bans_nobody() {
+		new_test_ext().execute_with(|| {
+			fill_every_stratum(60);
+			let committed: Vec<_> = PoolMembers::<Test>::iter().take(5).map(|(w, _)| w).collect();
+			for who in &committed {
+				SeedCommitments::<Test>::insert(1, who, [7u8; 32]);
+			}
+			let (_, reveal_end) = Tnpos::phase_ends();
+			assert!(System::block_number() < EraStart::<Test>::get() + reveal_end);
+			assert_ok!(Tnpos::force_new_era(RuntimeOrigin::root()));
+
+			Tnpos::on_idle(System::block_number(), Weight::MAX);
+
+			for who in &committed {
+				assert!(
+					Banned::<Test>::get(who).is_none(),
+					"a member was banned for a round the manager ended"
+				);
+				assert!(PoolMembers::<Test>::contains_key(who));
+			}
+			assert_eq!(SeedCommitments::<Test>::iter_prefix(1).count(), 0);
 		});
 	}
 }

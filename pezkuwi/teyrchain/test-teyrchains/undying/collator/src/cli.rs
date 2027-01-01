@@ -145,9 +145,6 @@ impl BizinikiwiCli for Cli {
 	) -> std::result::Result<Box<dyn pezsc_service::ChainSpec>, String> {
 		let id = if id.is_empty() { "zagros" } else { id };
 		Ok(match id {
-			"zagros-staging" => {
-				Box::new(pezkuwi_service::chain_spec::zagros_staging_testnet_config()?)
-			},
 			"zagros-local" => Box::new(pezkuwi_service::chain_spec::zagros_local_testnet_config()?),
 			"zagros" => Box::new(pezkuwi_service::chain_spec::zagros_config()?),
 			path => {

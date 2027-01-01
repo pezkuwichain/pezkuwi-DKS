@@ -116,10 +116,6 @@ impl BizinikiwiCli for Cli {
 				Box::new(pezkuwi_service::chain_spec::pezkuwichain_local_testnet_config()?)
 			},
 			#[cfg(feature = "pezkuwichain-native")]
-			"pezkuwichain-staging" => {
-				Box::new(pezkuwi_service::chain_spec::pezkuwichain_staging_testnet_config()?)
-			},
-			#[cfg(feature = "pezkuwichain-native")]
 			"mainnet-sim" | "mainnet-simulation" => {
 				Box::new(pezkuwi_service::chain_spec::pezkuwichain_mainnet_simulation_config()?)
 			},
@@ -137,8 +133,6 @@ impl BizinikiwiCli for Cli {
 			"zagros-dev" => Box::new(pezkuwi_service::chain_spec::zagros_development_config()?),
 			#[cfg(feature = "zagros-native")]
 			"zagros-local" => Box::new(pezkuwi_service::chain_spec::zagros_local_testnet_config()?),
-			#[cfg(feature = "zagros-native")]
-			"zagros-staging" => Box::new(pezkuwi_service::chain_spec::zagros_staging_testnet_config()?),
 			path => {
 				let path = std::path::PathBuf::from(path);
 

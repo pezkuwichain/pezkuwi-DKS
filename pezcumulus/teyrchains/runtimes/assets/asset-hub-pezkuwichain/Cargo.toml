@@ -56,7 +56,6 @@ pezpallet-migrations = { workspace = true }
 pezpallet-multisig = { workspace = true }
 pezpallet-nft-fractionalization = { workspace = true }
 pezpallet-nfts = { workspace = true }
-pezpallet-nis = { workspace = true }
 pezpallet-nomination-pools = { workspace = true }
 pezpallet-nomination-pools-benchmarking = { optional = true, workspace = true }
 pezpallet-nomination-pools-runtime-api = { workspace = true }
@@ -219,7 +218,6 @@ runtime-benchmarks = [
 	"pezpallet-multisig/runtime-benchmarks",
 	"pezpallet-nft-fractionalization/runtime-benchmarks",
 	"pezpallet-nfts/runtime-benchmarks",
-	"pezpallet-nis/runtime-benchmarks",
 	"pezpallet-nomination-pools-benchmarking/runtime-benchmarks",
 	"pezpallet-nomination-pools-runtime-api/runtime-benchmarks",
 	"pezpallet-nomination-pools/runtime-benchmarks",
@@ -325,7 +323,6 @@ try-runtime = [
 	"pezpallet-multisig/try-runtime",
 	"pezpallet-nft-fractionalization/try-runtime",
 	"pezpallet-nfts/try-runtime",
-	"pezpallet-nis/try-runtime",
 	"pezpallet-nomination-pools-benchmarking/try-runtime",
 	"pezpallet-nomination-pools-runtime-api/try-runtime",
 	"pezpallet-nomination-pools/try-runtime",
@@ -435,7 +432,6 @@ std = [
 	"pezpallet-multisig/std",
 	"pezpallet-nft-fractionalization/std",
 	"pezpallet-nfts/std",
-	"pezpallet-nis/std",
 	"pezpallet-nomination-pools-benchmarking/std",
 	"pezpallet-nomination-pools-runtime-api/std",
 	"pezpallet-nomination-pools/std",

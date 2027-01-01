@@ -18,9 +18,11 @@ use codec::{Decode, Encode};
 use pezframe_support::{Blake2_128Concat, PalletId, StorageHasher, Twox128, Twox64Concat};
 use pezsp_core::H256;
 use pezsp_runtime::traits::BlakeTwo256;
-use pezsp_state_machine::{Backend, TrieBackendBuilder};
-use pezsp_std::vec::Vec;
-use pezsp_trie::StorageProof;
+use pezsp_std::{cell::RefCell, collections::btree_map::BTreeMap, vec::Vec};
+use pezsp_trie::{LayoutV1, MemoryDB, Recorder, StorageProof};
+
+/// The hub's and the relay's state tries, as this reads them.
+type Layout = LayoutV1<BlakeTwo256>;
 
 /// Why a proof was turned away.
 #[derive(Debug, PartialEq, Eq)]
@@ -50,22 +52,54 @@ fn map_key<H: StorageHasher<Output = Vec<u8>>>(pallet: &[u8], item: &[u8], key: 
 }
 
 struct Reader {
-	backend: pezsp_state_machine::TrieBackend<pezsp_trie::MemoryDB<BlakeTwo256>, BlakeTwo256>,
+	db: MemoryDB<BlakeTwo256>,
+	root: H256,
+	/// The size of the proof as it was sent, in bytes: every node given, with its length
+	/// prefix. A node given twice is counted twice, and an empty one is not counted as
+	/// nothing.
+	supplied: usize,
+	/// The nodes a read went through, and the size of each as it is sent.
+	touched: RefCell<BTreeMap<H256, usize>>,
 }
 
 impl Reader {
 	fn new(root: H256, nodes: &[Vec<u8>]) -> Self {
-		let db = StorageProof::new(nodes.iter().cloned()).into_memory_db::<BlakeTwo256>();
-		Self { backend: TrieBackendBuilder::new(db, root).build() }
+		let supplied = nodes.iter().map(|node| node.encoded_size()).sum();
+		let proof = StorageProof::new(nodes.iter().cloned());
+		Self {
+			db: proof.into_memory_db::<BlakeTwo256>(),
+			root,
+			supplied,
+			touched: RefCell::new(BTreeMap::new()),
+		}
 	}
 
 	/// The value at `key`, `None` if the proof shows there is none. A key the proof does not
 	/// cover is an error, never an absence: an absence is a claim too, and it has to be proven.
 	fn read<V: Decode>(&self, key: &[u8]) -> Result<Option<V>, ProofError> {
-		match self.backend.storage(key).map_err(|_| ProofError::Incomplete)? {
+		let mut recorder = Recorder::<Layout>::new();
+		let raw = pezsp_trie::read_trie_value::<Layout, _>(
+			&self.db,
+			&self.root,
+			key,
+			Some(&mut recorder),
+			None,
+		)
+		.map_err(|_| ProofError::Incomplete)?;
+		self.touched
+			.borrow_mut()
+			.extend(recorder.drain().into_iter().map(|r| (r.hash, r.data.encoded_size())));
+		match raw {
 			None => Ok(None),
 			Some(raw) => V::decode(&mut &raw[..]).map(Some).map_err(|_| ProofError::Undecodable),
 		}
+	}
+
+	/// How many bytes of the proof no read went through. A proof is the nodes on the way to
+	/// what it shows; anything else in it is weight somebody chose to add.
+	fn unused(&self) -> u32 {
+		let touched: usize = self.touched.borrow().values().sum();
+		self.supplied.saturating_sub(touched) as u32
 	}
 }
 
@@ -75,13 +109,22 @@ pub fn hub_state_root(
 	relay_proof: &[Vec<u8>],
 	hub_para_id: u32,
 ) -> Result<H256, ProofError> {
+	hub_state_root_and_unused(relay_root, relay_proof, hub_para_id).map(|(root, _)| root)
+}
+
+/// As [`hub_state_root`], with the bytes of `relay_proof` that were not needed.
+pub fn hub_state_root_and_unused(
+	relay_root: H256,
+	relay_proof: &[Vec<u8>],
+	hub_para_id: u32,
+) -> Result<(H256, u32), ProofError> {
 	let key = map_key::<Twox64Concat>(b"Paras", b"Heads", &hub_para_id.encode());
+	let reader = Reader::new(relay_root, relay_proof);
 	// `HeadData` is a byte vector holding the encoded header.
-	let head: Vec<u8> =
-		Reader::new(relay_root, relay_proof).read(&key)?.ok_or(ProofError::NoHubHead)?;
+	let head: Vec<u8> = reader.read(&key)?.ok_or(ProofError::NoHubHead)?;
 	let header = pezsp_runtime::generic::Header::<u32, BlakeTwo256>::decode(&mut &head[..])
 		.map_err(|_| ProofError::Undecodable)?;
-	Ok(header.state_root)
+	Ok((header.state_root, reader.unused()))
 }
 
 /// `pezpallet_staking_async::StakingLedger`, its leading fields.
@@ -173,6 +216,16 @@ pub fn hub_stake(
 	who: &[u8; 32],
 	pools: PalletId,
 ) -> Result<HubStake, ProofError> {
+	hub_stake_and_unused(hub_root, hub_proof, who, pools).map(|(stake, _)| stake)
+}
+
+/// As [`hub_stake`], with the bytes of `hub_proof` that were not needed.
+pub fn hub_stake_and_unused(
+	hub_root: H256,
+	hub_proof: &[Vec<u8>],
+	who: &[u8; 32],
+	pools: PalletId,
+) -> Result<(HubStake, u32), ProofError> {
 	let reader = Reader::new(hub_root, hub_proof);
 
 	let (direct_active, unlocking_chunks) = direct(&reader, who)?;
@@ -207,7 +260,10 @@ pub fn hub_stake(
 		},
 	};
 
-	Ok(HubStake { staked: direct_active.saturating_add(pooled), nominations, unlocking_chunks })
+	Ok((
+		HubStake { staked: direct_active.saturating_add(pooled), nominations, unlocking_chunks },
+		reader.unused(),
+	))
 }
 
 #[cfg(test)]
@@ -257,6 +313,61 @@ mod tests {
 			.expect("verifies");
 		assert_eq!(stake.staked, fx::MEMBER_POINTS * fx::POOL_ACTIVE / fx::POOL_POINTS);
 		assert!(stake.staked > 0);
+	}
+
+	/// What a proof carries beyond the nodes that are read is measured in bytes: that is what
+	/// `prove_stake` charges padding by. The proofs the live chains produced carry next to
+	/// nothing extra -- the pool member's has one branch node the reader does not need, seventy-one bytes as sent.
+	#[test]
+	fn bytes_nothing_reads_are_counted() {
+		let relay = hub_state_root_and_unused(H256(fx::RELAY_ROOT), &nodes(fx::RELAY_PROOF), 1000)
+			.expect("verifies");
+		assert_eq!(relay, (H256(fx::HUB_ROOT), 0));
+		for (proof, who, spare) in
+			[(fx::STAKER_PROOF, fx::STAKER, 0), (fx::MEMBER_PROOF, fx::MEMBER, 71)]
+		{
+			let (tight, unused) =
+				hub_stake_and_unused(H256(fx::HUB_ROOT), &nodes(proof), &who, POOLS)
+					.expect("verifies");
+			assert_eq!(unused, spare);
+			assert!(unused <= crate::FREE_PROOF_SLACK_BYTES);
+
+			let mut padded = nodes(proof);
+			padded.push(vec![0xAB; 512]);
+			padded.push(vec![0xCD; 512]);
+			let (same, unused) =
+				hub_stake_and_unused(H256(fx::HUB_ROOT), &padded, &who, POOLS).expect("verifies");
+			assert_eq!(same, tight, "padding changes nothing that is proven");
+			assert_eq!(unused, spare + 2 * 514);
+		}
+		let mut padded = nodes(fx::RELAY_PROOF);
+		padded.push(vec![0xAB; 512]);
+		assert_eq!(
+			hub_state_root_and_unused(H256(fx::RELAY_ROOT), &padded, 1000)
+				.expect("verifies")
+				.1,
+			514
+		);
+	}
+
+	/// Padding that is not new bytes is padding all the same: a genuine node sent again, and
+	/// nodes of no length, are each counted as they are sent.
+	#[test]
+	fn a_repeated_node_and_an_empty_one_are_counted() {
+		let tight = nodes(fx::STAKER_PROOF);
+		let mut repeated = tight.clone();
+		repeated.extend(tight.iter().cloned());
+		let (_, unused) = hub_stake_and_unused(H256(fx::HUB_ROOT), &repeated, &fx::STAKER, POOLS)
+			.expect("verifies");
+		assert_eq!(unused as usize, tight.iter().map(|n| n.encoded_size()).sum::<usize>());
+
+		let mut hollow = tight.clone();
+		hollow.extend((0..3000).map(|_| Vec::new()));
+		let (_, unused) = hub_stake_and_unused(H256(fx::HUB_ROOT), &hollow, &fx::STAKER, POOLS)
+			.expect("verifies");
+		assert_eq!(unused, 3000);
+		assert!(unused > crate::FREE_PROOF_SLACK_BYTES);
+		assert!(crate::proof_kib(&[], &hollow) > crate::proof_kib(&[], &tight));
 	}
 
 	#[test]

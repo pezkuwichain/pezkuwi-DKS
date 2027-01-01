@@ -22,11 +22,12 @@ use super::{
 };
 
 use core::marker::PhantomData;
+use pezbridge_hub_common::DenyExportMessageFrom;
 use pezframe_support::{
 	parameter_types,
 	traits::{
 		fungible::HoldConsideration, tokens::imbalance::ResolveTo, ConstU32, Contains, Equals,
-		Everything, LinearStoragePrice, Nothing,
+		Everything, EverythingBut, LinearStoragePrice, Nothing,
 	},
 };
 use pezframe_system::EnsureRoot;
@@ -35,7 +36,9 @@ use pezkuwi_teyrchain_primitives::primitives::Sibling;
 use pezpallet_collator_selection::StakingPotAccountId;
 use pezpallet_xcm::{AuthorizedAliasers, XcmPassthrough};
 use pezsp_runtime::traits::AccountIdConversion;
-use testnet_teyrchains_constants::pezkuwichain::snowbridge::EthereumNetwork;
+use testnet_teyrchains_constants::pezkuwichain::{
+	locations::AssetHubLocation, snowbridge::EthereumNetwork,
+};
 use teyrchains_common::xcm_config::{
 	AllSiblingSystemTeyrchains, ConcreteAssetFromSystem, ParentRelayOrSiblingTeyrchains,
 	RelayOrOtherSystemTeyrchains,
@@ -149,9 +152,21 @@ impl Contains<Location> for ParentOrParentsPlurality {
 	}
 }
 
+/// What no origin's message may do here, whatever else would have let it through.
+///
+/// Only the Asset Hub exports to Ethereum. Without the second rule the restriction rested on
+/// the exporter alone, and any sibling the barrier admits could put an `ExportMessage` for
+/// Ethereum in front of it.
+pub type Denied = (
+	DenyRecursively<DenyReserveTransferToRelayChain>,
+	DenyRecursively<
+		DenyExportMessageFrom<EverythingBut<Equals<AssetHubLocation>>, Equals<EthereumNetwork>>,
+	>,
+);
+
 pub type Barrier = TrailingSetTopicAsId<
 	DenyThenTry<
-		DenyRecursively<DenyReserveTransferToRelayChain>,
+		Denied,
 		(
 			// Allow local users to buy weight credit.
 			TakeWeightCredit,
@@ -347,5 +362,38 @@ impl<WaivedLocations: Contains<Location>, FeeHandler: HandleFee> FeeManager
 	// handling of its own, it only narrows `is_waived`, so the fee is passed straight through.
 	fn handle_fee(fee: AssetsInHolding, context: Option<&XcmContext>, reason: FeeReason) {
 		FeeHandler::handle_fee(fee, context, reason);
+	}
+}
+
+#[cfg(test)]
+mod only_the_asset_hub_exports_to_ethereum {
+	use super::*;
+	use pezframe_support::traits::ProcessMessageError;
+	use xcm_executor::traits::{DenyExecution, Properties};
+
+	fn export_to(network: NetworkId, from: Location) -> Result<(), ProcessMessageError> {
+		let mut message = Xcm::<RuntimeCall>(vec![ExportMessage {
+			network,
+			destination: Here,
+			xcm: Xcm(vec![ClearOrigin]),
+		}]);
+		let mut properties = Properties { weight_credit: Weight::zero(), message_id: None };
+		Denied::deny_execution(&from, message.inner_mut(), Weight::MAX, &mut properties)
+	}
+
+	#[test]
+	fn a_sibling_that_is_not_the_asset_hub_is_refused() {
+		let ethereum = EthereumNetwork::get();
+		for from in [
+			Location::new(1, Teyrchain(2000)),
+			Location::new(1, Teyrchain(1004)),
+			Location::parent(),
+			Location::new(1, [Teyrchain(1000), AccountId32 { network: None, id: [1; 32] }]),
+		] {
+			assert!(export_to(ethereum, from.clone()).is_err(), "{from:?} exported to Ethereum");
+		}
+		assert!(export_to(ethereum, AssetHubLocation::get()).is_ok());
+		// The rule is about Ethereum; the bridge to the sister relay has its own gate.
+		assert!(export_to(ByGenesis([7; 32]), Location::new(1, Teyrchain(2000))).is_ok());
 	}
 }

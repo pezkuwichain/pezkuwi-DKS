@@ -407,7 +407,7 @@ is counted, and the elected house then fills it.
 once rather than at the end of a term nobody is serving, and that holds for the bodies as well
 as for the single-holder offices: a house that lost every seat cannot vote itself back, and an
 elected seat on the court has no other route to being refilled — the President fills an
-appointed vacancy the moment one opens, but the elected six are the house's to seat. In the
+appointed vacancy the moment one opens, but the elected six are the house's to seat. A judge the President appointed does not stand for one of them; one the house elected may stand again. In the
 meantime the Speaker acts for an absent President, which is the ordinary rule: the presiding
 officer of the elected house, chosen by that house, and already in the country's confidence.
 
@@ -417,6 +417,12 @@ the end of the term — four years in which the Speaker never acts, because noth
 the presidency as empty. So each owes one signature every hundred and eighty days; it decides
 nothing and is not a vote, and anyone may declare the office empty once it is missed. The
 by-election and the acting presidency above then follow on their own.
+
+**A by-election fills the term that is running; it does not start one.** Whoever wins an
+office that fell empty mid-term serves out what is left of it, and the election the calendar
+calls comes when it would have come. Otherwise each vacancy would add a whole term to the
+mandate, and a presidency vacated in its first year would not face the country again until
+its eighth.
 
 ### 5.4 Dîwan — the Constitutional Court
 
@@ -509,6 +515,13 @@ Twenty-four professional offices, from judge and prosecutor to notary, registrar
 collector, ambassador and teacher. Any minister or the President may nominate; nobody may
 nominate themselves; every nomination needs a trust score of at least 75 and lapses in seven
 days.
+
+A nominee is a citizen. A nominator may have ten names open at once, and a name that is
+refused for either reason pays the ordinary fee for the attempt: the exemption is for the
+office's work, not for trying. Whoever put a name forward may withdraw it and the President
+may turn it down; one he has not answered in seven days anybody may clear from the record. A
+name that has gone to the Parliament is not a stranger's to clear, because the house's vote
+runs as long as the deadline does.
 
 **None of the twenty-four can be seated by the President alone.** Twenty-two of them add to
 their holder's trust score — every one but the treasurer and the ambassador, which are offices
@@ -646,7 +659,7 @@ The first, for stake on the Asset Hub, needs nobody's word: anyone may submit a 
 reaches the account's bond under a relay block this chain has kept, and the proof either hashes
 to that block or is refused. It is free when it changes what is recorded, so a fall in somebody
 else's stake is as cheap to report as a rise in one's own, and it overrides any figure a notary
-has filed. An account that proves its own stake locks 1 HEZ behind it, and the stake then counts
+has filed. A proof that carries more than the reading of it needs, by over two kibibytes, is still taken and pays its fee: the refund is for the proof, not for whatever is sent with it. An account that proves its own stake locks 1 HEZ behind it, and the stake then counts
 as still there without anyone confirming it again. Whoever proves that the stake has since fallen by
 more than one percent is paid that HEZ, so a stake withdrawn the day after its proof is worth
 someone's while to report. An account that tells its own fall keeps the deposit, and has it back
@@ -860,7 +873,7 @@ being easier to disrupt.
 
 TNPoS itself touches no funds. Its sanction is exclusion: unavailability bans a validator for
 twenty-four eras, equivocation for three hundred and sixty. Withholding a committed seed reveal
-counts as unavailability, so the last revealer cannot steer the draw for free. A ban may only ever be extended,
+counts as unavailability, so the last revealer cannot steer the draw for free. A draw forced before the reveal window has closed ends a round nobody could finish, and those who had committed to it are not counted as withholding. A ban may only ever be extended,
 never shortened, and removal from the committee is immediate.
 
 Economic slashing is the Asset Hub's business, and **nothing is burned**. Slashed HEZ is

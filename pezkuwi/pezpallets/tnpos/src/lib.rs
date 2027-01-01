@@ -933,6 +933,7 @@ pub mod pezpallet {
 		#[pezpallet::weight(T::WeightInfo::seat_committee(T::MaxPoolSize::get()))]
 		pub fn force_new_era(origin: OriginFor<T>) -> DispatchResult {
 			T::ManagerOrigin::ensure_origin(origin)?;
+			Self::forgive_a_round_cut_short();
 			match Self::do_seat_committee() {
 				Ok(_) => Ok(()),
 				Err(e) => {

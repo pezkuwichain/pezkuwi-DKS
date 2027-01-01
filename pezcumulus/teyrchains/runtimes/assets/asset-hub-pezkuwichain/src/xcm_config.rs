@@ -477,12 +477,17 @@ pub struct XcmConfig;
 /// `dispatch_bypass_filter` and so ignores `BaseCallFilter` by construction; a call arriving
 /// over XCM does not, and every route from the relay to this chain's Root is an XCM `Transact`.
 ///
+/// Wrapped HEZ stands behind the same door. One wHEZ is one HEZ held by the token wrapper,
+/// which mints and burns it against what it holds; an issuer named from abroad would mint
+/// wHEZ with nothing behind it.
+///
 /// The filter names the asset rather than the call, so ordinary asset administration keeps
 /// working for every other asset on the hub.
 pub struct NoTouchingPez;
 impl Contains<RuntimeCall> for NoTouchingPez {
 	fn contains(call: &RuntimeCall) -> bool {
 		let pez = crate::PezAssetId::get();
+		let whez = crate::WrappedAssetId::get();
 		match call {
 			RuntimeCall::Assets(inner) => !matches!(
 				inner,
@@ -491,7 +496,7 @@ impl Contains<RuntimeCall> for NoTouchingPez {
 					| pezpallet_assets::Call::mint { id, .. }
 					| pezpallet_assets::Call::burn { id, .. }
 					| pezpallet_assets::Call::force_create { id, .. }
-				if id.0 == pez
+				if id.0 == pez || id.0 == whez
 			),
 			_ => ReachableFromAbroad::contains(call),
 		}
